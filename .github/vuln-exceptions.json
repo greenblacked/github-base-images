@@ -828,18 +828,6 @@
     ]
   },
   {
-    "image": "ci-security",
-    "id": "CVE-2026-78661",
-    "package": "golang.org/x/net",
-    "installed": "v0.61.0 (cosign)",
-    "reason": "Compiled into cosign 3.1.4, still pinned in ci-security: `go version -m` on its linux/amd64 binary reports golang.org/x/net v0.61.0 (checked 2026-12-08). cosign 3.1.6, the newest release, is built with golang.org/x/net v0.62.0, the fixed version, and open bot PR #198 bumps the pin to it; that PR is waiting for maintainer approval of its workflow runs, and this entry is deleted with that bump. Pinned grype 0.121.3 and syft 1.57.2 carry x/net v0.62.0, and trivy 0.76.2 does too, so those paths are gone.",
-    "upstream": "https://github.com/sigstore/cosign/releases",
-    "expires": "2026-12-31",
-    "paths": [
-      "usr/local/bin/cosign"
-    ]
-  },
-  {
     "image": "ci-python315",
     "id": "CVE-2025-47273",
     "package": "setuptools",
