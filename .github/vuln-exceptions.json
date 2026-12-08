@@ -26,32 +26,6 @@
   },
   {
     "image": "ci-cloud",
-    "id": "CVE-2026-97687",
-    "package": "urllib3",
-    "installed": "2.7.0",
-    "reason": "urllib3 2.7.0 is vendored inside pip (pip/_vendor) in azure-cli's bundled Python. pip 26.3 (2026-11-02) vendors urllib3 2.8.0 and azure-cli 2.94.1, the newest package in Microsoft's bookworm repository (checked 2026-12-08), bundles pip 26.3, but this repository does not pin or upgrade azure-cli and the image on main has not been rescanned after a rebuild on 2.94.1, so the entry is kept until a clean Trivy scan of the rebuilt image confirms the fix, then removed.",
-    "upstream": "https://github.com/pypa/pip/blob/main/src/pip/_vendor/vendor.txt",
-    "expires": "2027-03-08",
-    "purls": [
-      "pkg:pypi/urllib3@2.7.0"
-    ],
-    "no_path": "Trivy reports pip's vendored packages from pip/_vendor/bom.cdx.json with no package path, under the aggregate target \"Python\" that every site-packages package in the image shares, so a path cannot narrow this entry; the purl's exact name and version is the narrowest match Trivy offers. azure-cli also ships urllib3 2.7.0 in its site-packages, with the same purl: ci-cloud/az-overrides.txt replaces that copy with a fixed release, and that override, not this entry, is what keeps it out of the image."
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-97689",
-    "package": "urllib3",
-    "installed": "2.7.0",
-    "reason": "urllib3 2.7.0 is vendored inside pip (pip/_vendor) in azure-cli's bundled Python. pip 26.3 (2026-11-02) vendors urllib3 2.8.0 and azure-cli 2.94.1, the newest package in Microsoft's bookworm repository (checked 2026-12-08), bundles pip 26.3, but this repository does not pin or upgrade azure-cli and the image on main has not been rescanned after a rebuild on 2.94.1, so the entry is kept until a clean Trivy scan of the rebuilt image confirms the fix, then removed.",
-    "upstream": "https://github.com/pypa/pip/blob/main/src/pip/_vendor/vendor.txt",
-    "expires": "2027-03-08",
-    "purls": [
-      "pkg:pypi/urllib3@2.7.0"
-    ],
-    "no_path": "Trivy reports pip's vendored packages from pip/_vendor/bom.cdx.json with no package path, under the aggregate target \"Python\" that every site-packages package in the image shares, so a path cannot narrow this entry; the purl's exact name and version is the narrowest match Trivy offers. azure-cli also ships urllib3 2.7.0 in its site-packages, with the same purl: ci-cloud/az-overrides.txt replaces that copy with a fixed release, and that override, not this entry, is what keeps it out of the image."
-  },
-  {
-    "image": "ci-cloud",
     "id": "GHSA-6v7p-g79w-8964",
     "package": "msgpack",
     "installed": "1.1.2",
@@ -98,19 +72,6 @@
     "paths": [
       "opt/google-cloud-sdk/bin/gcloud-crc32c"
     ]
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-114613",
-    "package": "msgpack",
-    "installed": "1.1.2",
-    "reason": "msgpack 1.1.2 is vendored inside pip (pip/_vendor) in azure-cli's bundled Python. pip 26.3 (2026-11-02) vendors msgpack 1.2.4 and azure-cli 2.94.1, the newest package in Microsoft's bookworm repository (checked 2026-12-08), bundles pip 26.3, but this repository does not pin or upgrade azure-cli and the image on main has not been rescanned after a rebuild on 2.94.1, so the entry is kept until a clean Trivy scan of the rebuilt image confirms the fix, then removed.",
-    "upstream": "https://github.com/pypa/pip/blob/main/src/pip/_vendor/vendor.txt",
-    "expires": "2027-03-08",
-    "purls": [
-      "pkg:pypi/msgpack@1.1.2"
-    ],
-    "no_path": "Trivy reports pip's vendored packages from pip/_vendor/bom.cdx.json with no package path, under the aggregate target \"Python\" that every site-packages package in the image shares, so a path cannot narrow this entry; the purl's exact name and version is the narrowest match Trivy offers."
   },
   {
     "image": "ci-db",
