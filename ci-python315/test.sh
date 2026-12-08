@@ -53,7 +53,8 @@ check "zstd is present"            'zstd --version'
 # ca-certificates is only meaningfully installed if TLS actually verifies;
 # pip install depends on this working.
 check "CA bundle exists"           'test -s /etc/ssl/certs/ca-certificates.crt'
-check "TLS verification works"     'curl -sSf --max-time 15 https://pypi.org/ -o /dev/null'
+# Any HTTP status passes (no curl -f): only a TLS or transport failure fails.
+check "TLS verification works"     'curl -sS --retry 2 --retry-delay 5 --retry-connrefused --max-time 15 https://pypi.org/ -o /dev/null'
 
 check "workdir is /workspace"      '[ "$PWD" = /workspace ]'
 

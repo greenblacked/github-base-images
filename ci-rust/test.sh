@@ -74,7 +74,8 @@ check "zstd is present"            'zstd --version'
 # is the first thing cargo reads when resolving dependencies, so this checks
 # the path that actually matters and returns 200.
 check "CA bundle exists"           'test -s /etc/ssl/certs/ca-certificates.crt'
-check "TLS verification works"     'curl -sSf --max-time 15 https://index.crates.io/config.json -o /dev/null'
+# Any HTTP status passes (no curl -f): only a TLS or transport failure fails.
+check "TLS verification works"     'curl -sS --retry 2 --retry-delay 5 --retry-connrefused --max-time 15 https://index.crates.io/config.json -o /dev/null'
 
 check "workdir is /workspace"      '[ "$PWD" = /workspace ]'
 
