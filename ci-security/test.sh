@@ -58,7 +58,7 @@ check "zstd is present"            'zstd --version'
 # lives.
 check "CA bundle exists"           'test -s /etc/ssl/certs/ca-certificates.crt'
 # Any HTTP status passes (no curl -f): only a TLS or transport failure fails.
-check "TLS verification works"     'curl -sS --retry 2 --retry-delay 5 --retry-connrefused --max-time 15 "https://ghcr.io/token?service=ghcr.io&scope=repository:greenblacked/ci-tools:pull" -o /dev/null'
+check "TLS verification works"     'curl -sS --retry 2 --retry-delay 5 --retry-connrefused --max-time 15 "https://ghcr.io/token?service=ghcr.io&scope=repository:greenblacked/ci-tools:pull" >/dev/null'
 
 check "workdir is /workspace"      '[ "$PWD" = /workspace ]'
 
