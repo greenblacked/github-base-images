@@ -180,7 +180,9 @@ So, within `GITHUB_TOKEN` (a dispatch made with it does start a run):
   `main`'s record no longer supports. So is an add overtaken by a newer line of the same runtime
   that merged first: the older line is no longer newer than the newest image (no backfill).
 - Several retirements due on the same day are separate pull requests that touch neighbouring lines,
-  so the second conflicts once the first merges; the next daily run rebuilds it from `main`.
+  so the second conflicts once the first merges; the next daily run rebuilds it from `main`. A
+  branch that is only behind `main`, with a clean merge, is left as it is, so the maintainer's
+  approval of its workflow runs stays valid.
 
 ## Revisit if
 

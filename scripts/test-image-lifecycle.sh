@@ -579,11 +579,38 @@ check "exit 0, unchanged" [ "$rc:$(rrow "$PY_IMG" status)" = "0:unchanged" ]
 check "no gh write" not_logged '.'
 check "branch untouched" [ "$(head_of "$BR")" = "$sha" ]
 
-echo "prs 4: main moved under an open PR -> rebuilt on the new main, PR updated"
-s="$d/mover"; rm -rf "$s"; git clone -q "$origin" "$s"
-echo "# moved" >> "$s/README.md"; git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam moved; git -C "$s" push -q origin HEAD:main
+# move_main clean|conflict -- one commit on origin's main: a clean one appends to
+# a file the open PR does not touch, a conflicting one rewrites the README
+# line the PR's count change is on.
+move_main() { # clean|conflict
+  local s="$d/mover"; rm -rf "$s"; git clone -q "$origin" "$s"
+  if [ "$1" = clean ]; then echo "# moved" >> "$s/SECURITY.md"; else sed -i '9s/language runtimes/language toolchains/' "$s/README.md"; fi
+  git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam moved; git -C "$s" push -q origin HEAD:main
+}
+
+echo "prs 4a: main moved under an open PR, but the merge is clean -> head commit kept, healed, nothing pushed"
+sha=$(head_of "$BR"); move_main clean
+check "the PR's branch is behind main" bash -c "! git -C '$origin' merge-base --is-ancestor main '$BR'"
+check "  and still merges into it cleanly" git -C "$origin" merge-tree --write-tree main "$BR"
+: > "$log"; run_prs
+check "exit 0, unchanged" [ "$rc:$(rrow "$PY_IMG" status)" = "0:unchanged" ]
+check "the branch was not pushed: the same head commit, so approved runs stay valid" [ "$(head_of "$BR")" = "$sha" ]
+check "the PR was not edited or created" not_logged '^pr (edit|create)'
+check "the note says why" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'behind main but merges cleanly; left as is so approved workflow runs stay valid'"
+check "CI present: nothing dispatched" not_logged '^workflow run'
+# The heal still runs: checks that never reported are dispatched on the kept head.
+echo '{"total_count":0,"check_runs":[]}' > "$stub/checks-${BR//\//_}.json"
+: > "$log"; run_prs
+check "behind but clean, CI never reported: dispatched again" logged "workflow run build-and-push.yml --repo o/r --ref $BR"
+check "  and the branch is still not pushed" [ "$(head_of "$BR")" = "$sha" ]
+printf '%s' "$CHECKS_ALL" > "$stub/checks-${BR//\//_}.json"
+
+echo "prs 4: main moved under an open PR and the merge conflicts -> rebuilt on the new main, PR updated"
+move_main conflict
+check "the PR's branch no longer merges into main" bash -c "! git -C '$origin' merge-tree --write-tree main '$BR'"
 : > "$log"; run_prs
 check "exit 0" [ "$rc" -eq 0 ]
+check "  the note says it was rebuilt because it was behind" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main'"
 check "rebuilt: one commit on the new main" [ "$(git -C "$origin" rev-parse "$BR^")" = "$(main_sha)" ]
 check "PR edited, not created" bash -c "grep -q '^pr edit 501 ' '$log' && ! grep -q '^pr create' '$log'"
 check "CI dispatched" logged "workflow run build-and-push.yml --repo o/r --ref $BR"

@@ -114,9 +114,10 @@ bump live sooner runs *Build and Push to GHCR* on `main` by hand.
 
 - **Idempotent, self-healing weekly runs.** An open PR at an older version has its branch
   rebuilt from `main` and force-pushed, leased to the SHA the run saw, and its title and body
-  rewritten. An open PR already at the target version, on a branch that is up to date, is not
-  rebuilt but is checked: if the required checks never reported on its head commit (a dispatch
-  that failed, say), each workflow whose checks are missing is dispatched again; and if it is
+  rewritten. An open PR already at the target version, on a branch that is up to date or only
+  behind `main` with a clean merge (`git merge-tree`), is not rebuilt but is checked: if the
+  required checks never reported on its head commit (a dispatch that failed, say), each workflow
+  whose checks are missing is dispatched again; and if it is
   an `auto` PR with auto-merge off while the ruleset now qualifies, auto-merge is turned on. A
   check that ran and failed is left red: it is a result for a human, and re-dispatching it
   weekly would only burn runners. A PR a maintainer closed unmerged is not reopened for the

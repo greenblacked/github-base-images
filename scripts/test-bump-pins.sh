@@ -1734,6 +1734,17 @@ not_logged() { ! grep -qE -- "$1" "$log"; }
 head_of()    { git -C "$origin" rev-parse -q --verify "refs/heads/$1" || true; }
 main_sha()   { git -C "$origin" rev-parse refs/heads/main; }
 
+# advance_main [conflict] -- one commit on origin's main, so a pin-bump branch
+# is behind it: a new file, which merges cleanly with the branch, or with
+# "conflict" a line appended to the file `seed` appended to too, which does not.
+advance_main() {
+  local s="$d/advance"
+  rm -rf "$s"; git clone -q "$origin" "$s"
+  if [ "${1:-}" = conflict ]; then echo "# moved" >> "$s/ci-security/Dockerfile.ci"; else echo moved > "$s/MOVED"; fi
+  git -C "$s" add -A
+  git -C "$s" -c user.name=b -c user.email=b@example.com commit -qm moved
+  git -C "$s" push -q origin HEAD:refs/heads/main
+}
 echo "case 6a: new PRs -- an auto unit and a review unit"
 scenario a
 run_prs <<'EOF'
@@ -1830,6 +1841,29 @@ run_prs <<< 'trivy 0.75.0'
 check "a cancelled CI result: only build-and-push.yml re-dispatched" \
   [ "$(grep '^workflow run' "$log")" = "workflow run build-and-push.yml --repo o/r --ref pin-bump/trivy" ]
 
+echo "case 6c2: same version, behind main -- clean merge: kept, as is; conflict: rebuilt"
+scenario c5
+sha=$(seed trivy "$BOT" "$BOT")
+advance_main
+pr trivy 8 OPEN 0.75.0 auto
+echo '{"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-trivy.json"
+run_prs <<< 'trivy 0.75.0'
+check "exit 0" [ "$rc" -eq 0 ]
+expect_row trivy status unchanged
+check "an auto PR behind main with a clean merge is not rebuilt: same head commit" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+check "  the note says why" bash -c "jq -r 'select(.unit == \"trivy\") | .note' '$res' | grep -qF 'behind main but merges cleanly; left as is so approved workflow runs stay valid'"
+check "  the PR was not edited or merged" not_logged '^pr (edit|merge) '
+check "  the heal still ran: only the missing Security checks were dispatched" \
+  [ "$(grep '^workflow run' "$log")" = "workflow run security.yml --repo o/r --ref pin-bump/trivy" ]
+scenario c6
+sha=$(seed trivy "$BOT" "$BOT")
+advance_main conflict
+pr trivy 8 OPEN 0.75.0 auto
+run_prs <<< 'trivy 0.75.0'
+expect_row trivy status ok
+check "an auto PR behind main that would conflict is rebuilt onto main" [ "$(git -C "$origin" rev-parse pin-bump/trivy^)" = "$(main_sha)" ]
+check "  and says why" bash -c "jq -r 'select(.unit == \"trivy\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main'"
+
 echo "case 6d: same version, CI present (red) -> left as it is"
 scenario d
 seed trivy "$BOT" "$BOT" > /dev/null
@@ -1899,14 +1933,6 @@ serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-589.0.0
 serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-589.0.0-linux-arm.tar.gz" gcloud-589-arm64
 serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-590.0.0-linux-x86_64.tar.gz" gcloud-590-amd64
 serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-590.0.0-linux-arm.tar.gz" gcloud-590-arm64
-# advance_main -- one commit on origin's main, so a pin-bump branch is behind it.
-advance_main() {
-  local s="$d/advance"
-  rm -rf "$s"; git clone -q "$origin" "$s"
-  echo moved > "$s/MOVED"; git -C "$s" add -A
-  git -C "$s" -c user.name=b -c user.email=b@example.com commit -qm moved
-  git -C "$s" push -q origin HEAD:refs/heads/main
-}
 marker_of() { grep -oE '<!-- pin-bump: [^>]* -->' "$log.body" | tail -1; }
 scenario j
 run_prs <<< 'gcloud 589.0.0'
@@ -1920,22 +1946,25 @@ fp_gcloud=$(marker_of | sed -E 's/.* fp=([0-9a-f]+) -->/\1/')
 echo "case 6k: the first-seen date survives a rebuild of the same version, and only that"
 scenario k
 seed gcloud "$BOT" "$BOT" > /dev/null
-advance_main
+advance_main conflict
 pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
 run_prs <<< 'gcloud 589.0.0'
 check "exit 0" [ "$rc" -eq 0 ]
 expect_row gcloud status ok
-check "  rebuilt, because the branch was behind main" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main'"
+check "  rebuilt, because the branch was behind main and conflicts with it" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main'"
 check "  onto the new main" [ "$(git -C "$origin" rev-parse pin-bump/gcloud^)" = "$(main_sha)" ]
 check "  the first-seen date is kept: the daily rebuild does not restart the clock" \
   bash -c "grep -qF 'class=review seen=2026-09-25 fp=$fp_gcloud -->' '$log.body'"
-# Same version, but the artifact behind it changed: a new clock.
+# Same version, but the artifact behind it changed: a new clock. The branch is
+# behind main with a clean merge, so it is the changed sums alone that rebuild it.
 scenario k2
 seed gcloud "$BOT" "$BOT" > /dev/null
 advance_main
 pr gcloud 20 OPEN 589.0.0 review 2026-09-25 ffffffffffffffff
 run_prs <<< 'gcloud 589.0.0'
 expect_row gcloud status ok
+check "a review PR behind main with a clean merge is still re-verified, and rebuilt when its sums changed" \
+  [ "$(git -C "$origin" rev-parse pin-bump/gcloud^)" = "$(main_sha)" ]
 check "a sum that changed under the same version restarts the clock" \
   bash -c "grep -qF 'class=review seen=2026-09-28 fp=$fp_gcloud -->' '$log.body'"
 check "  and says so" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -q 'first-seen clock restarted'"
@@ -1957,6 +1986,26 @@ printf '%s' "$CHECKS_ALL" > "$stub/checks-gcloud.json"
 run_prs <<< 'gcloud 589.0.0'
 check "an up-to-date review PR with the same values is healed, not rebuilt" [ "$(head_of pin-bump/gcloud)" = "$sha" ]
 expect_row gcloud status unchanged
+# Behind main with a clean merge and the same values: healed, head commit kept,
+# so the maintainer's approval of the bot's workflow runs stays valid.
+scenario k6
+sha=$(seed gcloud "$BOT" "$BOT")
+advance_main
+pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
+printf '%s' "$CHECKS_ALL" > "$stub/checks-gcloud.json"
+run_prs <<< 'gcloud 589.0.0'
+expect_row gcloud status unchanged
+check "a review PR behind main, merging cleanly, same values: the branch is not pushed" [ "$(head_of pin-bump/gcloud)" = "$sha" ]
+check "  the PR is not edited" not_logged '^pr edit '
+check "  and the note says why" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -qF 'behind main but merges cleanly; left as is so approved workflow runs stay valid'"
+# ...and one whose branch would conflict is rebuilt even with the same values.
+scenario k7
+sha=$(seed gcloud "$BOT" "$BOT")
+advance_main conflict
+pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
+run_prs <<< 'gcloud 589.0.0'
+expect_row gcloud status ok
+check "a review PR behind main and conflicting is rebuilt onto main" [ "$(git -C "$origin" rev-parse pin-bump/gcloud^)" = "$(main_sha)" ]
 # A PR from before the clock existed: rebuilt, so its marker gets a date.
 scenario k3
 seed gcloud "$BOT" "$BOT" > /dev/null

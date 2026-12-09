@@ -994,7 +994,7 @@ one_action() { # ACTION-JSON
   action=$(jq -r .action <<<"$a"); img=$(jq -r .image <<<"$a"); key=$(jq -r .key <<<"$a")
   branch="lifecycle/$action-$img"; slug=${branch//\//_}; wt="$work/wt-$action-$img"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_key="" closed_same note="" errors="" status=""
-  local result_action=""
+  local result_action="" behind_clean=""
 
   row() { # STATUS ACTION
     jq -nc --arg a "$action" --arg i "$img" --arg k "$key" --arg pr "$pr_url" --arg s "$1" --arg act "$2" --arg n "$note" \
@@ -1033,8 +1033,7 @@ one_action() { # ACTION-JSON
     fi
   fi
 
-  if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ] \
-     && git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
+  if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ] && keeps_head "$remote_sha"; then
     heal "$remote_sha"
     return $?
   fi
@@ -1120,9 +1119,26 @@ ci_missing() { # SHA
   done
   printf '%s' "${missing# }"
 }
+# 0 when the branch's head commit should stay: up to date with the base, or
+# behind it but merging cleanly. The ruleset does not require branches to be
+# up to date, and a new head commit loses the maintainer's "Approve and run"
+# for the bot's workflow runs, which the base branch policy needs before the
+# merge bot can merge; so only a branch that would conflict is rebuilt.
+# `git merge-tree --write-tree` (git 2.38) exits 0 for a clean merge, 1 for a
+# conflict, and more for an error: "cannot tell", rebuilt as before. Sets
+# behind_clean, for heal's note.
+keeps_head() { # HEAD_SHA
+  local sha="$1" rc=0
+  git merge-base --is-ancestor "origin/$base" "$sha" && return 0
+  git merge-tree --write-tree "origin/$base" "$sha" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then behind_clean=1; return 0; fi
+  [ "$rc" -eq 1 ] || note="${note}could not tell whether the branch merges cleanly into $base (git merge-tree exit $rc). "
+  return 1
+}
 heal() { # HEAD_SHA
   local sha="$1" missing rc=0
   result_action="#$pr_num already up to date"
+  [ -z "${behind_clean:-}" ] || note="${note}behind $base but merges cleanly; left as is so approved workflow runs stay valid. "
   missing=$(ci_missing "$sha") || rc=$?
   if [ "$rc" -ne 0 ]; then
     errors="${errors}could not read the check runs on ${sha:0:12}, so CI was neither confirmed nor re-dispatched. "
@@ -1203,8 +1219,8 @@ pr_body() { # ACTION-JSON WORKTREE
   echo "red. Add the \`hold\` label to stop it. CI was started by dispatching *Build and Push to GHCR* and *Security* on"
   echo "this branch, since a push made with the workflow token triggers no workflow."
   echo
-  echo "Please do not use *Update branch* here: the daily run rebuilds a branch that fell behind \`$base\` itself, and"
-  echo "never pushes over a commit it did not make."
+  echo "Please do not use *Update branch* here: the daily run rebuilds a branch that fell behind \`$base\` and no"
+  echo "longer merges cleanly itself, and never pushes over a commit it did not make."
   echo
   [ -n "${RUN_URL:-}" ] && { echo "Run: $RUN_URL"; echo; }
   # Read back by the next run (key), and for a retirement by merge-bot-prs.sh,

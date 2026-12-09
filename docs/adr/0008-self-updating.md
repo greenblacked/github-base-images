@@ -121,7 +121,7 @@ accepts is one whose parents match a marker written by `github-actions[bot]`. Af
 Dependabot treats the PR as edited and stops rebasing it. If it stays red after two refreshes it
 is marked stale and waits for Dependabot's next version of the update, which opens a new PR that
 supersedes it. Pin-bump branches are never updated this way, because `pin-bump-prs.sh` rebuilds
-them from `main` itself.
+them from `main` itself when they conflict with it, and otherwise leaves their head commit alone.
 
 The workflow uses `GITHUB_TOKEN` only, with `contents`, `pull-requests` and `actions` write and
 `checks` read. It needs no PAT, no app, no ruleset and no auto-merge setting. One limit is

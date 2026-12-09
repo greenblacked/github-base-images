@@ -48,7 +48,9 @@
 # author or by committer -- is never touched: a human is working on it. An
 # open PR already targeting the same version is not rebuilt, but it is healed:
 # CI is dispatched again if its required checks never reported on the branch
-# head. One targeting an older version gets its branch rebuilt and
+# head. So is a branch that fell behind the base but merges cleanly: a new
+# head commit would void the maintainer's approval of the bot's workflow
+# runs. One targeting an older version gets its branch rebuilt and
 # force-pushed (the branch belongs to this workflow) and its title and body
 # rewritten. A PR a maintainer closed unmerged is not reopened for the same
 # version.
@@ -166,7 +168,7 @@ one_unit() {
   local unit="$1" to="$2" old="$3"
   local branch="pin-bump/$unit" wt="$work/wt-$unit"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_to="" prev_class="" closed_same marker
-  local prev_seen="" prev_fp="" seen="" fp="" heal_if_same=""
+  local prev_seen="" prev_fp="" seen="" fp="" heal_if_same="" behind_clean=""
   local action="" class="" new="" note="" errors=""
 
   row() { # STATUS ACTION -- one result line for the summary
@@ -252,7 +254,7 @@ one_unit() {
       # A PR opened before the first-seen clock existed: rebuilt, so its body
       # gets a marker merge-bot-prs.sh can read. Its clock starts today.
       note="${note}rebuilt to record its first-seen date. "
-    elif [ -n "$remote_sha" ] && git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
+    elif [ -n "$remote_sha" ] && keeps_head "$remote_sha"; then
       if [ "$prev_class" = auto ]; then
         heal "$remote_sha"
         return $?
@@ -265,10 +267,9 @@ one_unit() {
       # same as the marker's fingerprint.
       heal_if_same=1
     else
-      # Same version, but the branch is behind the base. With "require
-      # branches to be up to date" on, it could never merge, and doing
-      # nothing would leave it stuck forever; so it is rebuilt like an
-      # outdated one.
+      # Same version, but the branch is behind the base and would conflict
+      # with it, so it could never merge as it is: rebuilt like an outdated
+      # one.
       note="${note}rebuilt because the branch was behind $base. "
     fi
   fi
@@ -394,9 +395,9 @@ one_unit() {
     echo "made with the workflow token triggers no workflow. The dispatched build is planned like a pull"
     echo "request: it builds the images this bump touches (docs/adr/0008-self-updating.md)."
     echo
-    echo "Please do not use *Update branch* here: the daily run rebuilds a branch that fell behind \`$base\`,"
-    echo "but it never force-pushes over a commit it did not make, so that merge commit leaves this PR to you"
-    echo "(docs/pipeline.md, *Automatic updates*, says how to hand it back)."
+    echo "Please do not use *Update branch* here: the daily run rebuilds a branch only when it fell behind \`$base\`"
+    echo "and no longer merges cleanly, and it never force-pushes over a commit it did not make, so that merge"
+    echo "commit leaves this PR to you (docs/pipeline.md, *Automatic updates*, says how to hand it back)."
     echo
     [ -n "${RUN_URL:-}" ] && { echo "Run: $RUN_URL"; echo; }
     # Read back by the next run: the version this PR targets, and its class,
@@ -509,7 +510,26 @@ ci_missing() { # SHA
   printf '%s' "${missing# }"
 }
 
-# An open PR already at the target version, on a branch that is up to date:
+# 0 when the branch's head commit should stay: it is up to date with the base,
+# or behind it but merging cleanly. Behind is not a reason to rebuild. The
+# ruleset does not require branches to be up to date, and a new head commit
+# loses the maintainer's "Approve and run" for the bot's workflow runs, which
+# the base branch policy needs before the merge bot can merge; rebuilding
+# every behind branch every day meant no approval ever survived. Only a
+# branch that would conflict has to be rebuilt. `git merge-tree --write-tree`
+# (git 2.38) exits 0 for a clean merge, 1 for a conflict, and more for an
+# error, which is read as "cannot tell", so the branch is rebuilt, as it was
+# before. Sets behind_clean, for heal's note.
+keeps_head() { # HEAD_SHA
+  local sha="$1" rc=0
+  git merge-base --is-ancestor "origin/$base" "$sha" && return 0
+  git merge-tree --write-tree "origin/$base" "$sha" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then behind_clean=1; return 0; fi
+  [ "$rc" -eq 1 ] || note="${note}could not tell whether the branch merges cleanly into $base (git merge-tree exit $rc). "
+  return 1
+}
+
+# An open PR already at the target version, on a branch that stays as it is:
 # nothing to rebuild, but whatever the run that opened it failed to do is done
 # now. Without this a one-off dispatch failure would leave the PR waiting for
 # checks that never start, and merge-bot-prs.sh would never merge it.
@@ -517,6 +537,7 @@ heal() { # HEAD_SHA
   local sha="$1" missing rc
   class=$prev_class
   action="#$pr_num already targets $to"
+  [ -z "${behind_clean:-}" ] || note="${note}behind $base but merges cleanly; left as is so approved workflow runs stay valid. "
 
   rc=0; missing=$(ci_missing "$sha") || rc=$?
   if [ "$rc" -ne 0 ]; then
