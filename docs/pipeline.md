@@ -431,19 +431,35 @@ version, and it merges whenever its own CI is green. This happens at most once p
 all; after that the PR is *stale*. From the first refresh on, Dependabot treats the PR as edited
 and no longer rebases it, so a stale or conflicting refreshed PR waits for Dependabot's next
 version of the update, which opens a new PR that supersedes it, or for a person. Pin-bump and
-lifecycle branches are not updated this way: their daily run rebuilds a branch that fell behind
-`main` from scratch.
+lifecycle branches are not updated this way: their daily run leaves a branch that fell behind
+`main` as it is while it still merges cleanly and to exactly the tree a rebuild would make (a
+pin-bump branch is compared with the bump run again on `main`, so a shared pin reaches an image
+the lifecycle added since; a lifecycle branch against a rebuild, since sibling lifecycle PRs
+rewrite the same count and docs lines), and rebuilds it from scratch otherwise.
 
 **Stopping it.** Label a PR `hold` and it is never merged. To stop all merging, disable the
 *Merge bot* workflow under *Actions*. Every PR still runs its checks.
 
 **Runs are idempotent.** A pin-bump PR at an older version is rebuilt from `main` and updated in
 place. One already at the target version is not rebuilt, but if its required checks never
-reported on its head commit, the workflows whose checks are missing are dispatched again. A check
-that ran red stays red; it is not re-dispatched. A PR closed unmerged is not reopened for the same
-version. The pin-bump run summary has one row per tool: old and new version, class, PR, and what
-was done; a failed dispatch or an unreadable check-run list is an error there, and the run goes
-red.
+reported on its head commit, the workflows whose checks are missing are dispatched again. That
+holds for a branch that is merely behind `main` too, as long as `git merge-tree` says it merges
+cleanly and the merge gives exactly the tree a fresh run from `main` would. For a pin-bump branch
+that run is the bump itself, again, on `main` as it is now (a review unit already re-runs it; an
+auto unit runs it only on this behind-and-clean path, and a rebuild reuses it), since a pin kept
+in several images, bumped before the lifecycle added one, merges cleanly and leaves the new
+image's copy behind. For a lifecycle branch it is the rebuild, since a clean merge of the README
+count or the rendered docs can still be a wrong total; the rebuild for that comparison uses the
+day the branch was built, so retire and deprecate branches, which stay open for days, still
+match. A behind branch is edited and checked first, failing safe with an error row and nothing
+pushed. The reason: the ruleset does not require branches to be up to date, and a new head
+commit would void the maintainer's *Approve and run* for the bot's workflow runs, which the base
+branch policy needs before the merge bot can merge, so a daily rebuild of every behind branch
+meant no approval ever survived to the merge. Only a branch that would conflict with `main`, or
+merge into a different tree than that run makes, is rebuilt, as of today. A check that ran red
+stays red; it is not re-dispatched. A PR closed unmerged is not reopened for the same version.
+The pin-bump run summary has one row per tool: old and new version, class, PR, and what was
+done; a failed dispatch or an unreadable check-run list is an error there, and the run goes red.
 
 A pin-bump branch with a commit by anyone else, as author or as committer, is not touched at all:
 not rebuilt, not re-dispatched, and not merged. That includes the merge commit GitHub's *Update

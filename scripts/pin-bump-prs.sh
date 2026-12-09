@@ -48,7 +48,13 @@
 # author or by committer -- is never touched: a human is working on it. An
 # open PR already targeting the same version is not rebuilt, but it is healed:
 # CI is dispatched again if its required checks never reported on the branch
-# head. One targeting an older version gets its branch rebuilt and
+# head. So is a branch that fell behind the base and merges cleanly, but only
+# when the bump, run again on the base as it is now, gives exactly the tree
+# that merge gives: a new head commit would void the maintainer's approval of
+# the bot's workflow runs, but a clean textual merge is not enough -- a shared
+# pin (npm, Playwright, Composer) bumped before the lifecycle added an image
+# merges cleanly and leaves the new image's copy behind. One targeting an
+# older version gets its branch rebuilt and
 # force-pushed (the branch belongs to this workflow) and its title and body
 # rewritten. A PR a maintainer closed unmerged is not reopened for the same
 # version.
@@ -166,7 +172,7 @@ one_unit() {
   local unit="$1" to="$2" old="$3"
   local branch="pin-bump/$unit" wt="$work/wt-$unit"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_to="" prev_class="" closed_same marker
-  local prev_seen="" prev_fp="" seen="" fp="" heal_if_same=""
+  local prev_seen="" prev_fp="" seen="" fp="" heal_if_same="" behind_clean="" merge_tree=""
   local action="" class="" new="" note="" errors=""
 
   row() { # STATUS ACTION -- one result line for the summary
@@ -252,8 +258,9 @@ one_unit() {
       # A PR opened before the first-seen clock existed: rebuilt, so its body
       # gets a marker merge-bot-prs.sh can read. Its clock starts today.
       note="${note}rebuilt to record its first-seen date. "
-    elif [ -n "$remote_sha" ] && git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
-      if [ "$prev_class" = auto ]; then
+    elif [ -n "$remote_sha" ] && keeps_head "$remote_sha"; then
+      if [ "$prev_class" = auto ] && [ -z "$merge_tree" ]; then
+        # Up to date with the base: nothing a bump could add.
         heal "$remote_sha"
         return $?
       fi
@@ -263,12 +270,15 @@ one_unit() {
       # ride the old one to a merge. So the bump runs again below, and the
       # branch is only healed, unchanged, if every value it writes is the
       # same as the marker's fingerprint.
-      heal_if_same=1
+      [ "$prev_class" = auto ] || heal_if_same=1
+      # A branch behind the base (merge_tree is set, auto or review) is kept
+      # only if that same run, made on the base as it is now, gives exactly
+      # the tree merging the branch gives. Rebuilding is the fallback, and
+      # reuses the run, so the bump is never downloaded twice.
     else
-      # Same version, but the branch is behind the base. With "require
-      # branches to be up to date" on, it could never merge, and doing
-      # nothing would leave it stuck forever; so it is rebuilt like an
-      # outdated one.
+      # Same version, but the branch is behind the base and would conflict
+      # with it, so it could never merge as it is: rebuilt like an outdated
+      # one.
       note="${note}rebuilt because the branch was behind $base. "
     fi
   fi
@@ -319,9 +329,28 @@ one_unit() {
   # value written are the same as the open PR's, restarted otherwise.
   local source eligible
   fp=$(jq -r '(.pins // [])[]' <<<"$result" | sha256_text | cut -c1-16)
-  if [ -n "$heal_if_same" ] && [ "$new" = "$prev_to" ] && [ "$fp" = "$prev_fp" ]; then
-    heal "$remote_sha"
-    return $?
+  if [ -n "$heal_if_same" ] || [ -n "$merge_tree" ]; then
+    # Same version and class, and for a review PR the same values. A clean
+    # merge into the base is not enough for a branch that is behind it: a pin
+    # kept in several images (npm, Playwright, Composer) bumped before the
+    # lifecycle added one merges cleanly and leaves the new image's copy
+    # behind, which scripts/lint.sh's shared-pin check refuses and
+    # check-pins.sh, reading only the first image, can miss. So the run's own
+    # edit, staged as the commit below stages it, must be the tree of the merge.
+    local keep=1
+    [ "$new" = "$prev_to" ] && [ "$class" = "$prev_class" ] || keep=""
+    [ -z "$heal_if_same" ] || [ "$fp" = "$prev_fp" ] || keep=""
+    if [ -n "$keep" ] && [ -n "$merge_tree" ]; then
+      local_run git -C "$wt" add -u
+      if [ "$(git -C "$wt" write-tree)" != "$merge_tree" ]; then
+        keep=""
+        note="${note}rebuilt because the branch was behind $base and a fresh bump there gives a different tree (it reaches files the branch does not). "
+      fi
+    fi
+    if [ -n "$keep" ]; then
+      heal "$remote_sha"
+      return $?
+    fi
   fi
   if [ -n "$open_json" ] && [ "$prev_to" = "$new" ] && [ -n "$prev_seen" ] && [ "$prev_fp" = "$fp" ]; then
     seen=$prev_seen
@@ -394,9 +423,10 @@ one_unit() {
     echo "made with the workflow token triggers no workflow. The dispatched build is planned like a pull"
     echo "request: it builds the images this bump touches (docs/adr/0008-self-updating.md)."
     echo
-    echo "Please do not use *Update branch* here: the daily run rebuilds a branch that fell behind \`$base\`,"
-    echo "but it never force-pushes over a commit it did not make, so that merge commit leaves this PR to you"
-    echo "(docs/pipeline.md, *Automatic updates*, says how to hand it back)."
+    echo "Please do not use *Update branch* here: the daily run keeps a branch that fell behind \`$base\` only when"
+    echo "a fresh bump on \`$base\` gives exactly the tree merging it would, and rebuilds it otherwise (a conflict, or"
+    echo "a pin that must now reach an image added since). It never force-pushes over a commit it did not make, so"
+    echo "that merge commit leaves this PR to you (docs/pipeline.md, *Automatic updates*, says how to hand it back)."
     echo
     [ -n "${RUN_URL:-}" ] && { echo "Run: $RUN_URL"; echo; }
     # Read back by the next run: the version this PR targets, and its class,
@@ -509,7 +539,30 @@ ci_missing() { # SHA
   printf '%s' "${missing# }"
 }
 
-# An open PR already at the target version, on a branch that is up to date:
+# 0 when the branch's head commit may stay: it is up to date with the base,
+# or behind it but merging cleanly. Behind is not a reason to rebuild by
+# itself. The ruleset does not require branches to be up to date, and a new
+# head commit loses the maintainer's "Approve and run" for the bot's workflow
+# runs, which the base branch policy needs before the merge bot can merge;
+# rebuilding every behind branch every day meant no approval ever survived.
+# But a clean merge is only a candidate: for a behind branch the caller keeps
+# it only if a fresh bump on the base makes the same tree (the way
+# image-lifecycle.sh's clean_merge_tree is used), so this sets merge_tree to
+# the merge's tree, empty when the branch is up to date. `git merge-tree
+# --write-tree` (git 2.38) exits 0 for a clean merge, 1 for a conflict, and
+# more for an error, which is read as "cannot tell", so the branch is
+# rebuilt, as it was before. Sets behind_clean, for heal's note.
+keeps_head() { # HEAD_SHA
+  local sha="$1" rc=0 out
+  merge_tree=""
+  git merge-base --is-ancestor "origin/$base" "$sha" && return 0
+  out=$(git merge-tree --write-tree "origin/$base" "$sha" 2>/dev/null) || rc=$?
+  if [ "$rc" -eq 0 ]; then merge_tree=${out%%$'\n'*}; behind_clean=1; return 0; fi
+  [ "$rc" -eq 1 ] || note="${note}could not tell whether the branch merges cleanly into $base (git merge-tree exit $rc). "
+  return 1
+}
+
+# An open PR already at the target version, on a branch that stays as it is:
 # nothing to rebuild, but whatever the run that opened it failed to do is done
 # now. Without this a one-off dispatch failure would leave the PR waiting for
 # checks that never start, and merge-bot-prs.sh would never merge it.
@@ -517,6 +570,7 @@ heal() { # HEAD_SHA
   local sha="$1" missing rc
   class=$prev_class
   action="#$pr_num already targets $to"
+  [ -z "${behind_clean:-}" ] || note="${note}behind $base, but a fresh bump there gives exactly the tree merging it gives; left as is so approved workflow runs stay valid. "
 
   rc=0; missing=$(ci_missing "$sha") || rc=$?
   if [ "$rc" -ne 0 ]; then

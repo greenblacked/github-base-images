@@ -249,11 +249,13 @@ gh_attest hadolint/hadolint hadolint-2152.att \
   "$(fake hl-linux-arm64)" "$(fake hl-linux-x86_64)" "$(fake hl-macos-arm64)" "$(fake hl-macos-x86_64)"
 gh_release hadolint/hadolint v2.15.2 "$OLD"
 
-# npm 12.2.0: registry integrity, both node images.
+# npm 12.2.0: registry integrity, both node images. 13.0.0 is a major (review class), for the
+# pin-bump-prs.sh cases of a shared pin.
 cat > "$fx/npm.json" <<'EOF'
 {"dist-tags":{"latest":"12.2.0"},
- "versions":{"12.1.0":{"dist":{"integrity":"sha512-old"}},"12.2.0":{"dist":{"integrity":"sha512-Zm9vYmFy"}}},
- "time":{"12.1.0":"2026-08-01T00:00:00.000Z","12.2.0":"2026-09-10T08:00:00.000Z"}}
+ "versions":{"12.1.0":{"dist":{"integrity":"sha512-old"}},"12.2.0":{"dist":{"integrity":"sha512-Zm9vYmFy"}},
+             "13.0.0":{"dist":{"integrity":"sha512-bWFqb3I="}}},
+ "time":{"12.1.0":"2026-08-01T00:00:00.000Z","12.2.0":"2026-09-10T08:00:00.000Z","13.0.0":"2026-09-10T09:00:00.000Z"}}
 EOF
 serve "https://registry.npmjs.org/npm" npm.json
 
@@ -1705,6 +1707,20 @@ seed() {
   git -C "$s" push -q origin "HEAD:refs/heads/pin-bump/$1"
   git -C "$s" rev-parse HEAD
 }
+# seed_bump UNIT TO -- put pin-bump/UNIT on origin as the run itself would
+# build it: the bump on main, one commit by the bot. Prints its SHA, and sets
+# seed_fp to the digest of the values written, as the PR marker records it.
+seed_bump() {
+  local s="$d/seed-$1"
+  rm -rf "$s"; git clone -q "$origin" "$s"
+  "$bump" --root "$s" --unit "$1" --to "$2" --quiet --format json > "$d/seed-$1.json" 2>/dev/null
+  seed_fp=$(jq -r '.[0].pins[]' "$d/seed-$1.json" | sha256sum | cut -c1-16)
+  git -C "$s" add -u
+  GIT_AUTHOR_NAME=bot GIT_AUTHOR_EMAIL="$BOT" GIT_COMMITTER_NAME=bot GIT_COMMITTER_EMAIL="$BOT" \
+    git -C "$s" commit -qm "seed bump"
+  git -C "$s" push -q origin "HEAD:refs/heads/pin-bump/$1"
+  git -C "$s" rev-parse HEAD
+}
 # pr UNIT NUMBER STATE TO [CLASS [SEEN [FP]]] -- the stubbed `gh pr list`
 # answer for UNIT. With a CLASS, the marker also carries the first-seen date
 # and values digest (default 2026-09-20 and a fixed digest); SEEN "-" leaves
@@ -1734,6 +1750,27 @@ not_logged() { ! grep -qE -- "$1" "$log"; }
 head_of()    { git -C "$origin" rev-parse -q --verify "refs/heads/$1" || true; }
 main_sha()   { git -C "$origin" rev-parse refs/heads/main; }
 
+# advance_main [conflict] -- one commit on origin's main, so a pin-bump branch
+# is behind it: a new file, which merges cleanly with the branch, or with
+# "conflict" a line appended to the file `seed` appended to too, which does not,
+# or with "image" what the lifecycle's `add` lands: a new Node image, at the
+# baseline pins, listed in images.json -- which also merges cleanly, and which
+# a bump of a pin the images share has to reach.
+advance_main() {
+  local s="$d/advance"
+  rm -rf "$s"; git clone -q "$origin" "$s"
+  case "${1:-}" in
+    conflict) echo "# moved" >> "$s/ci-security/Dockerfile.ci" ;;
+    image)
+      mkdir -p "$s/ci-node99"; cp "$s/$(printf '%s\n' "$NODE_FILES" | head -1)" "$s/ci-node99/Dockerfile.ci"
+      jq '. + [{image: "ci-node99", version: "trixie-v1", mirror: "mirror-node:99-trixie-slim", upstream: "node:99-trixie-slim"}]' \
+        "$s/.github/images.json" > "$s/i.json" && mv "$s/i.json" "$s/.github/images.json" ;;
+    *) echo moved > "$s/MOVED" ;;
+  esac
+  git -C "$s" add -A
+  git -C "$s" -c user.name=b -c user.email=b@example.com commit -qm moved
+  git -C "$s" push -q origin HEAD:refs/heads/main
+}
 echo "case 6a: new PRs -- an auto unit and a review unit"
 scenario a
 run_prs <<'EOF'
@@ -1830,6 +1867,71 @@ run_prs <<< 'trivy 0.75.0'
 check "a cancelled CI result: only build-and-push.yml re-dispatched" \
   [ "$(grep '^workflow run' "$log")" = "workflow run build-and-push.yml --repo o/r --ref pin-bump/trivy" ]
 
+echo "case 6c2: same version, behind main -- kept only if a fresh bump on main gives the merge's tree; conflict: rebuilt"
+scenario c5
+sha=$(seed_bump trivy 0.75.0)
+advance_main
+pr trivy 8 OPEN 0.75.0 auto
+echo '{"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-trivy.json"
+run_prs <<< 'trivy 0.75.0'
+check "exit 0" [ "$rc" -eq 0 ]
+expect_row trivy status unchanged
+check "an auto PR behind main, merging cleanly into what a fresh bump gives, is not rebuilt: same head commit" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+check "  the note says why" bash -c "jq -r 'select(.unit == \"trivy\") | .note' '$res' | grep -qF 'behind main, but a fresh bump there gives exactly the tree merging it gives; left as is so approved workflow runs stay valid'"
+check "  the PR was not edited or merged" not_logged '^pr (edit|merge) '
+check "  the heal still ran: only the missing Security checks were dispatched" \
+  [ "$(grep '^workflow run' "$log")" = "workflow run security.yml --repo o/r --ref pin-bump/trivy" ]
+scenario c6
+sha=$(seed trivy "$BOT" "$BOT")
+advance_main conflict
+pr trivy 8 OPEN 0.75.0 auto
+run_prs <<< 'trivy 0.75.0'
+expect_row trivy status ok
+check "an auto PR behind main that would conflict is rebuilt onto main" [ "$(git -C "$origin" rev-parse pin-bump/trivy^)" = "$(main_sha)" ]
+check "  and says why" bash -c "jq -r 'select(.unit == \"trivy\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main'"
+# A pin the images share (npm, in every Node image), bumped before the
+# lifecycle added an image: the merge is clean, and leaves the new image behind.
+scenario c7
+seed_bump npm 12.2.0 > /dev/null
+advance_main image
+pr npm 30 OPEN 12.2.0 auto
+echo '{"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-npm.json"
+run_prs <<< 'npm 12.2.0'
+check "exit 0" [ "$rc" -eq 0 ]
+expect_row npm status ok
+check "an auto shared-pin PR behind main, which gained an image with the pin, is rebuilt onto main" \
+  [ "$(git -C "$origin" rev-parse pin-bump/npm^)" = "$(main_sha)" ]
+check "  and the rebuilt branch covers the new image" \
+  bash -c "git -C '$origin' show pin-bump/npm:ci-node99/Dockerfile.ci | grep -qx 'ARG NPM_VERSION=12.2.0'"
+for f in $NODE_FILES; do
+  check "  and every other image: $f" bash -c "git -C '$origin' show 'pin-bump/npm:$f' | grep -qx 'ARG NPM_VERSION=12.2.0'"
+done
+check "  and says why" bash -c "jq -r 'select(.unit == \"npm\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main and a fresh bump there gives a different tree'"
+check "  the PR was edited, and CI dispatched on the new head" \
+  bash -c "grep -q '^pr edit 30 ' '$log' && grep -qx 'workflow run build-and-push.yml --repo o/r --ref pin-bump/npm' '$log'"
+# The same pin, behind main for an unrelated reason: nothing to add, so kept.
+scenario c8
+sha=$(seed_bump npm 12.2.0)
+advance_main
+pr npm 30 OPEN 12.2.0 auto
+echo '{"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-npm.json"
+run_prs <<< 'npm 12.2.0'
+check "exit 0" [ "$rc" -eq 0 ]
+expect_row npm status unchanged
+check "an auto shared-pin PR behind main for an unrelated change keeps its head commit" [ "$(head_of pin-bump/npm)" = "$sha" ]
+check "  nothing is pushed or edited" not_logged '^pr (edit|merge) '
+# Up to date with main: no bump is run for an auto PR, as before.
+scenario c9
+sha=$(seed_bump npm 12.2.0)
+pr npm 30 OPEN 12.2.0 auto
+echo '{"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-npm.json"
+rm -f "$fx/urls.save"; cp "$fx/urls" "$fx/urls.save"
+reserve https://registry.npmjs.org/npm @404
+run_prs <<< 'npm 12.2.0'
+cp "$fx/urls.save" "$fx/urls"
+expect_row npm status unchanged
+check "an up-to-date auto PR is healed without running the bump (the registry is unreachable)" [ "$(head_of pin-bump/npm)" = "$sha" ]
+
 echo "case 6d: same version, CI present (red) -> left as it is"
 scenario d
 seed trivy "$BOT" "$BOT" > /dev/null
@@ -1899,14 +2001,6 @@ serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-589.0.0
 serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-589.0.0-linux-arm.tar.gz" gcloud-589-arm64
 serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-590.0.0-linux-x86_64.tar.gz" gcloud-590-amd64
 serve "https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-590.0.0-linux-arm.tar.gz" gcloud-590-arm64
-# advance_main -- one commit on origin's main, so a pin-bump branch is behind it.
-advance_main() {
-  local s="$d/advance"
-  rm -rf "$s"; git clone -q "$origin" "$s"
-  echo moved > "$s/MOVED"; git -C "$s" add -A
-  git -C "$s" -c user.name=b -c user.email=b@example.com commit -qm moved
-  git -C "$s" push -q origin HEAD:refs/heads/main
-}
 marker_of() { grep -oE '<!-- pin-bump: [^>]* -->' "$log.body" | tail -1; }
 scenario j
 run_prs <<< 'gcloud 589.0.0'
@@ -1920,22 +2014,25 @@ fp_gcloud=$(marker_of | sed -E 's/.* fp=([0-9a-f]+) -->/\1/')
 echo "case 6k: the first-seen date survives a rebuild of the same version, and only that"
 scenario k
 seed gcloud "$BOT" "$BOT" > /dev/null
-advance_main
+advance_main conflict
 pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
 run_prs <<< 'gcloud 589.0.0'
 check "exit 0" [ "$rc" -eq 0 ]
 expect_row gcloud status ok
-check "  rebuilt, because the branch was behind main" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main'"
+check "  rebuilt, because the branch was behind main and conflicts with it" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -q 'rebuilt because the branch was behind main'"
 check "  onto the new main" [ "$(git -C "$origin" rev-parse pin-bump/gcloud^)" = "$(main_sha)" ]
 check "  the first-seen date is kept: the daily rebuild does not restart the clock" \
   bash -c "grep -qF 'class=review seen=2026-09-25 fp=$fp_gcloud -->' '$log.body'"
-# Same version, but the artifact behind it changed: a new clock.
+# Same version, but the artifact behind it changed: a new clock. The branch is
+# behind main with a clean merge, so it is the changed sums alone that rebuild it.
 scenario k2
-seed gcloud "$BOT" "$BOT" > /dev/null
+seed_bump gcloud 589.0.0 > /dev/null
 advance_main
 pr gcloud 20 OPEN 589.0.0 review 2026-09-25 ffffffffffffffff
 run_prs <<< 'gcloud 589.0.0'
 expect_row gcloud status ok
+check "a review PR behind main with a clean merge is still re-verified, and rebuilt when its sums changed" \
+  [ "$(git -C "$origin" rev-parse pin-bump/gcloud^)" = "$(main_sha)" ]
 check "a sum that changed under the same version restarts the clock" \
   bash -c "grep -qF 'class=review seen=2026-09-28 fp=$fp_gcloud -->' '$log.body'"
 check "  and says so" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -q 'first-seen clock restarted'"
@@ -1957,6 +2054,54 @@ printf '%s' "$CHECKS_ALL" > "$stub/checks-gcloud.json"
 run_prs <<< 'gcloud 589.0.0'
 check "an up-to-date review PR with the same values is healed, not rebuilt" [ "$(head_of pin-bump/gcloud)" = "$sha" ]
 expect_row gcloud status unchanged
+# Behind main with a clean merge and the same values: healed, head commit kept,
+# so the maintainer's approval of the bot's workflow runs stays valid.
+scenario k6
+sha=$(seed_bump gcloud 589.0.0)
+advance_main
+pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
+printf '%s' "$CHECKS_ALL" > "$stub/checks-gcloud.json"
+run_prs <<< 'gcloud 589.0.0'
+expect_row gcloud status unchanged
+check "a review PR behind main, merging cleanly, same values: the branch is not pushed" [ "$(head_of pin-bump/gcloud)" = "$sha" ]
+check "  the PR is not edited" not_logged '^pr edit '
+check "  and the note says why" bash -c "jq -r 'select(.unit == \"gcloud\") | .note' '$res' | grep -qF 'behind main, but a fresh bump there gives exactly the tree merging it gives; left as is so approved workflow runs stay valid'"
+# ...and one whose branch would conflict is rebuilt even with the same values.
+scenario k7
+sha=$(seed gcloud "$BOT" "$BOT")
+advance_main conflict
+pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
+run_prs <<< 'gcloud 589.0.0'
+expect_row gcloud status ok
+check "a review PR behind main and conflicting is rebuilt onto main" [ "$(git -C "$origin" rev-parse pin-bump/gcloud^)" = "$(main_sha)" ]
+# A review PR on a pin the images share, behind main because the lifecycle added
+# an image with that pin: the merge is clean, but the set of values the bump
+# writes grew, so it is rebuilt to reach the new image (and, the values being
+# different, its first-seen clock starts again)...
+scenario k8
+seed_bump npm 13.0.0 > /dev/null
+fp_npm13=$seed_fp
+advance_main image
+pr npm 31 OPEN 13.0.0 review 2026-09-25 "$fp_npm13"
+printf '%s' "$CHECKS_ALL" > "$stub/checks-npm.json"
+run_prs <<< 'npm 13.0.0 12.1.0'
+expect_row npm status ok
+expect_row npm class review
+check "a review shared-pin PR behind main, which gained an image with the pin, is rebuilt onto main" \
+  [ "$(git -C "$origin" rev-parse pin-bump/npm^)" = "$(main_sha)" ]
+check "  and the rebuilt branch covers the new image" \
+  bash -c "git -C '$origin' show pin-bump/npm:ci-node99/Dockerfile.ci | grep -qx 'ARG NPM_VERSION=13.0.0'"
+# ...and one behind main for an unrelated change is healed, head commit kept.
+scenario k9
+sha=$(seed_bump npm 13.0.0)
+fp_npm13=$seed_fp
+advance_main
+pr npm 31 OPEN 13.0.0 review 2026-09-25 "$fp_npm13"
+printf '%s' "$CHECKS_ALL" > "$stub/checks-npm.json"
+run_prs <<< 'npm 13.0.0 12.1.0'
+expect_row npm status unchanged
+check "a review shared-pin PR behind main for an unrelated change keeps its head commit" [ "$(head_of pin-bump/npm)" = "$sha" ]
+check "  and is not edited" not_logged '^pr edit '
 # A PR from before the clock existed: rebuilt, so its marker gets a date.
 scenario k3
 seed gcloud "$BOT" "$BOT" > /dev/null

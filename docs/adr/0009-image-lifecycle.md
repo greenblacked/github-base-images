@@ -179,8 +179,23 @@ So, within `GITHUB_TOKEN` (a dispatch made with it does start a run):
   `lifecycle-superseded`, its branch deleted. Until then the merge bot refuses a retirement that
   `main`'s record no longer supports. So is an add overtaken by a newer line of the same runtime
   that merged first: the older line is no longer newer than the newest image (no backfill).
-- Several retirements due on the same day are separate pull requests that touch neighbouring lines,
-  so the second conflicts once the first merges; the next daily run rebuilds it from `main`.
+- Several actions due on the same day are separate pull requests that each rewrite shared derived
+  lines (the README count, the rendered parts of `docs/images.md`). Neighbouring catalog rows
+  conflict once the first merges, but rows that are not adjacent, and the identical count edit,
+  merge cleanly into a wrong total, so a clean `git merge-tree` is not enough. The next daily run
+  rebuilds the branch from `main` in a scratch worktree and compares trees: if merging the branch
+  into `main` gives exactly the rebuild's tree (`main` moved in unrelated files), the branch is left
+  as it is, so the maintainer's approval of its workflow runs stays valid; otherwise it is rebuilt
+  and force-pushed. A rebuild writes its day into the tree (`retired` for a retirement, `announced`
+  for a new deprecation, which exceptions an add copies), and these pull requests stay open for
+  days, so the comparison rebuilds as of the day the branch was built: the date the branch itself
+  records, else the UTC day of its head commit. A branch kept this way is not rebuilt on a later
+  day just because the date moved; a branch that is rebuilt is rebuilt as of today. A behind branch
+  therefore goes through the edit and the lifecycle check before it can be kept; if either fails,
+  the run reports an error for it and pushes nothing. A kept add branch can therefore carry an
+  exception it copied that has since expired (the sibling's own entry has expired too); the
+  lifecycle check does not read exceptions and lint only warns about an expired one, so the branch
+  is not rebuilt for it.
 
 ## Revisit if
 

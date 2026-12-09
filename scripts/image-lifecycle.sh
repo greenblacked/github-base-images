@@ -994,7 +994,7 @@ one_action() { # ACTION-JSON
   action=$(jq -r .action <<<"$a"); img=$(jq -r .image <<<"$a"); key=$(jq -r .key <<<"$a")
   branch="lifecycle/$action-$img"; slug=${branch//\//_}; wt="$work/wt-$action-$img"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_key="" closed_same note="" errors="" status=""
-  local result_action=""
+  local result_action="" behind_clean="" merge_tree="" behind=""
 
   row() { # STATUS ACTION
     jq -nc --arg a "$action" --arg i "$img" --arg k "$key" --arg pr "$pr_url" --arg s "$1" --arg act "$2" --arg n "$note" \
@@ -1033,34 +1033,64 @@ one_action() { # ACTION-JSON
     fi
   fi
 
-  if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ] \
-     && git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
-    heal "$remote_sha"
-    return $?
+  if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ]; then
+    if git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
+      heal "$remote_sha"
+      return $?
+    fi
+    clean_merge_tree "$remote_sha"
+    behind=1
   fi
-  [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && note="rebuilt because the branch was behind $base. "
 
   # --- rebuild the branch from the base, in a throwaway worktree.
-  rm -rf "$wt"
-  local_run git worktree add --quiet --detach "$wt" "origin/$base"
-  local rc=0 args=()
+  local rc=0 args=() why="" build_day="$today"
   case "$action" in
     add)       args=(add --image "$img" --upstream "$(jq -r .upstream <<<"$a")" --lts "$(jq -r .lts <<<"$a")") ;;
     deprecate) args=(deprecate --image "$img" --eol "$(jq -r .eol <<<"$a")" --successor "$(jq -r .successor <<<"$a")") ;;
     retire)    args=(retire --image "$img") ;;
   esac
-  LIFECYCLE_TODAY="$today" "$BASH" "$script_dir/image-lifecycle.sh" apply "${args[@]}" --root "$wt" \
-    > "$work/apply-$slug.out" 2> "$work/apply-$slug.err" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    note="${note}the edit failed (exit $rc): $(tail -3 "$work/apply-$slug.err" | tr '\n' ' ')"
-    row error "none"; return 1
+  rebuild() { # DAY -- the tree on a base checkout, edited and checked as of DAY; 1 sets $why
+    local r=0
+    # A second rebuild finds the first one's worktree still registered: prune it.
+    rm -rf "$wt"; git worktree prune
+    # In an `if`/`||` context errexit is off, so each step is checked here.
+    local_run git worktree add --quiet --detach "$wt" "origin/$base" || { why="git worktree add failed"; return 1; }
+    LIFECYCLE_TODAY="$1" "$BASH" "$script_dir/image-lifecycle.sh" apply "${args[@]}" --root "$wt" \
+      > "$work/apply-$slug.out" 2> "$work/apply-$slug.err" || r=$?
+    if [ "$r" -ne 0 ]; then
+      why="the edit failed (exit $r): $(tail -3 "$work/apply-$slug.err" | tr '\n' ' ')"; return 1
+    fi
+    r=0; LIFECYCLE_TODAY="$1" "$BASH" "$script_dir/image-lifecycle.sh" check --root "$wt" 2> "$work/check-$slug.err" || r=$?
+    if [ "$r" -ne 0 ]; then
+      why="the edited tree fails the lifecycle check: $(grep '^error' "$work/check-$slug.err" | head -3 | tr '\n' ' ')"; return 1
+    fi
+    local_run git -C "$wt" add -A || { why="git add failed in the rebuild"; return 1; }
+  }
+  # A branch that is behind the base stays only when merging it gives exactly
+  # the tree a rebuild makes. A clean textual merge is not enough: sibling
+  # lifecycle PRs each rewrite shared derived lines (the README count, the
+  # rendered docs), identically, and git merges that cleanly into a wrong total.
+  # The rebuild writes its day into the tree (retired, announced, and which
+  # exceptions an add copies), so for this comparison it is made as of the day
+  # the branch was built; otherwise a branch kept open for days, with main moving,
+  # would never match and be rebuilt every day.
+  local built="" tried=""
+  if [ -n "$merge_tree" ]; then
+    build_day=$(built_on "$remote_sha"); tried=$build_day
+    if rebuild "$build_day"; then
+      built=$build_day
+      if [ "$(git -C "$wt" write-tree)" = "$merge_tree" ]; then
+        behind_clean=1; note=""
+        heal "$remote_sha"
+        return $?
+      fi
+    fi
   fi
-  rc=0; LIFECYCLE_TODAY="$today" "$BASH" "$script_dir/image-lifecycle.sh" check --root "$wt" 2> "$work/check-$slug.err" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    note="${note}the edited tree fails the lifecycle check: $(grep '^error' "$work/check-$slug.err" | head -3 | tr '\n' ' ')"
-    row error "none"; return 1
+  if [ "$built" != "$today" ]; then
+    # The comparison's rebuild was already made as of today and failed: do not run it again.
+    if [ "$tried" = "$today" ] || ! rebuild "$today"; then note="${note}${behind:+behind $base; }$why"; row error "none"; return 1; fi
   fi
-  local_run git -C "$wt" add -A
+  note="${note}${behind:+rebuilt because the branch was behind $base. }"
   # GITHUB_TOKEN may not push workflow files, and nothing here should change
   # them: stop rather than push a branch that is refused or, worse, accepted.
   if git -C "$wt" diff --cached --name-only | grep -q '^\.github/workflows/'; then
@@ -1120,9 +1150,37 @@ ci_missing() { # SHA
   done
   printf '%s' "${missing# }"
 }
+# The day a lifecycle branch was built as of: the date it recorded for the image
+# (retired for a retirement, announced for a deprecation), else the UTC day of
+# its head commit (an add records none), else today.
+built_on() { # HEAD_SHA
+  local d=""
+  case "$action" in
+    retire)    d=$(git show "$1:.github/lifecycle.json" 2>/dev/null | jq -r --arg i "$img" '.[] | select(.image == $i) | .retired // empty' 2>/dev/null || true) ;;
+    deprecate) d=$(git show "$1:.github/lifecycle.json" 2>/dev/null | jq -r --arg i "$img" '.[] | select(.image == $i) | .announced // empty' 2>/dev/null || true) ;;
+  esac
+  is_date "$d" || d=$(TZ=UTC git show -s --date=format-local:%Y-%m-%d --format=%cd "$1" 2>/dev/null || true)
+  is_date "$d" || d=$today
+  printf '%s' "$d"
+}
+# Sets merge_tree to the tree `git merge-tree --write-tree` (git 2.38) makes of
+# merging HEAD_SHA into the base, when that merge is clean. The caller keeps the
+# branch's head commit only if a rebuild produces the same tree: the ruleset does
+# not require branches to be up to date, and a new head commit loses the
+# maintainer's "Approve and run" for the bot's workflow runs, which the base
+# branch policy needs before the merge bot can merge. Exit 1 is a conflict,
+# more is "cannot tell"; both leave merge_tree empty, so the branch is rebuilt.
+clean_merge_tree() { # HEAD_SHA
+  local rc=0 out
+  out=$(git merge-tree --write-tree "origin/$base" "$1" 2>/dev/null) || rc=$?
+  if [ "$rc" -eq 0 ]; then merge_tree=${out%%$'\n'*}; return 0; fi
+  [ "$rc" -eq 1 ] || note="${note}could not tell whether the branch merges cleanly into $base (git merge-tree exit $rc). "
+  return 0
+}
 heal() { # HEAD_SHA
   local sha="$1" missing rc=0
   result_action="#$pr_num already up to date"
+  [ -z "${behind_clean:-}" ] || note="${note}behind $base, but merging it gives exactly what a rebuild gives; left as is so approved workflow runs stay valid. "
   missing=$(ci_missing "$sha") || rc=$?
   if [ "$rc" -ne 0 ]; then
     errors="${errors}could not read the check runs on ${sha:0:12}, so CI was neither confirmed nor re-dispatched. "
@@ -1203,8 +1261,8 @@ pr_body() { # ACTION-JSON WORKTREE
   echo "red. Add the \`hold\` label to stop it. CI was started by dispatching *Build and Push to GHCR* and *Security* on"
   echo "this branch, since a push made with the workflow token triggers no workflow."
   echo
-  echo "Please do not use *Update branch* here: the daily run rebuilds a branch that fell behind \`$base\` itself, and"
-  echo "never pushes over a commit it did not make."
+  echo "Please do not use *Update branch* here: the daily run rebuilds a branch that fell behind \`$base\` and no"
+  echo "longer merges cleanly itself, and never pushes over a commit it did not make."
   echo
   [ -n "${RUN_URL:-}" ] && { echo "Run: $RUN_URL"; echo; }
   # Read back by the next run (key), and for a retirement by merge-bot-prs.sh,
