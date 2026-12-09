@@ -994,7 +994,7 @@ one_action() { # ACTION-JSON
   action=$(jq -r .action <<<"$a"); img=$(jq -r .image <<<"$a"); key=$(jq -r .key <<<"$a")
   branch="lifecycle/$action-$img"; slug=${branch//\//_}; wt="$work/wt-$action-$img"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_key="" closed_same note="" errors="" status=""
-  local result_action="" behind_clean=""
+  local result_action="" behind_clean="" merge_tree=""
 
   row() { # STATUS ACTION
     jq -nc --arg a "$action" --arg i "$img" --arg k "$key" --arg pr "$pr_url" --arg s "$1" --arg act "$2" --arg n "$note" \
@@ -1033,11 +1033,14 @@ one_action() { # ACTION-JSON
     fi
   fi
 
-  if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ] && keeps_head "$remote_sha"; then
-    heal "$remote_sha"
-    return $?
+  if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ]; then
+    if git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
+      heal "$remote_sha"
+      return $?
+    fi
+    clean_merge_tree "$remote_sha"
+    note="${note}rebuilt because the branch was behind $base. "
   fi
-  [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && note="rebuilt because the branch was behind $base. "
 
   # --- rebuild the branch from the base, in a throwaway worktree.
   rm -rf "$wt"
@@ -1060,6 +1063,15 @@ one_action() { # ACTION-JSON
     row error "none"; return 1
   fi
   local_run git -C "$wt" add -A
+  # A branch that is behind the base stays only when merging it gives exactly
+  # the tree a rebuild just made. A clean textual merge is not enough: sibling
+  # lifecycle PRs each rewrite shared derived lines (the README count, the
+  # rendered docs), identically, and git merges that cleanly into a wrong total.
+  if [ -n "$merge_tree" ] && [ "$(git -C "$wt" write-tree)" = "$merge_tree" ]; then
+    behind_clean=1; note=""
+    heal "$remote_sha"
+    return $?
+  fi
   # GITHUB_TOKEN may not push workflow files, and nothing here should change
   # them: stop rather than push a branch that is refused or, worse, accepted.
   if git -C "$wt" diff --cached --name-only | grep -q '^\.github/workflows/'; then
@@ -1119,26 +1131,24 @@ ci_missing() { # SHA
   done
   printf '%s' "${missing# }"
 }
-# 0 when the branch's head commit should stay: up to date with the base, or
-# behind it but merging cleanly. The ruleset does not require branches to be
-# up to date, and a new head commit loses the maintainer's "Approve and run"
-# for the bot's workflow runs, which the base branch policy needs before the
-# merge bot can merge; so only a branch that would conflict is rebuilt.
-# `git merge-tree --write-tree` (git 2.38) exits 0 for a clean merge, 1 for a
-# conflict, and more for an error: "cannot tell", rebuilt as before. Sets
-# behind_clean, for heal's note.
-keeps_head() { # HEAD_SHA
-  local sha="$1" rc=0
-  git merge-base --is-ancestor "origin/$base" "$sha" && return 0
-  git merge-tree --write-tree "origin/$base" "$sha" >/dev/null 2>&1 || rc=$?
-  if [ "$rc" -eq 0 ]; then behind_clean=1; return 0; fi
+# Sets merge_tree to the tree `git merge-tree --write-tree` (git 2.38) makes of
+# merging HEAD_SHA into the base, when that merge is clean. The caller keeps the
+# branch's head commit only if a rebuild produces the same tree: the ruleset does
+# not require branches to be up to date, and a new head commit loses the
+# maintainer's "Approve and run" for the bot's workflow runs, which the base
+# branch policy needs before the merge bot can merge. Exit 1 is a conflict,
+# more is "cannot tell"; both leave merge_tree empty, so the branch is rebuilt.
+clean_merge_tree() { # HEAD_SHA
+  local rc=0 out
+  out=$(git merge-tree --write-tree "origin/$base" "$1" 2>/dev/null) || rc=$?
+  if [ "$rc" -eq 0 ]; then merge_tree=${out%%$'\n'*}; return 0; fi
   [ "$rc" -eq 1 ] || note="${note}could not tell whether the branch merges cleanly into $base (git merge-tree exit $rc). "
-  return 1
+  return 0
 }
 heal() { # HEAD_SHA
   local sha="$1" missing rc=0
   result_action="#$pr_num already up to date"
-  [ -z "${behind_clean:-}" ] || note="${note}behind $base but merges cleanly; left as is so approved workflow runs stay valid. "
+  [ -z "${behind_clean:-}" ] || note="${note}behind $base, but merging it gives exactly what a rebuild gives; left as is so approved workflow runs stay valid. "
   missing=$(ci_missing "$sha") || rc=$?
   if [ "$rc" -ne 0 ]; then
     errors="${errors}could not read the check runs on ${sha:0:12}, so CI was neither confirmed nor re-dispatched. "

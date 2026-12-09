@@ -596,7 +596,7 @@ check "  and still merges into it cleanly" git -C "$origin" merge-tree --write-t
 check "exit 0, unchanged" [ "$rc:$(rrow "$PY_IMG" status)" = "0:unchanged" ]
 check "the branch was not pushed: the same head commit, so approved runs stay valid" [ "$(head_of "$BR")" = "$sha" ]
 check "the PR was not edited or created" not_logged '^pr (edit|create)'
-check "the note says why" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'behind main but merges cleanly; left as is so approved workflow runs stay valid'"
+check "the note says why" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'behind main, but merging it gives exactly what a rebuild gives; left as is so approved workflow runs stay valid'"
 check "CI present: nothing dispatched" not_logged '^workflow run'
 # The heal still runs: checks that never reported are dispatched on the kept head.
 echo '{"total_count":0,"check_runs":[]}' > "$stub/checks-${BR//\//_}.json"
@@ -622,6 +622,54 @@ sha=$(head_of "$BR"); : > "$log"; run_prs
 check "exit 0, skipped" [ "$rc:$(rrow "$PY_IMG" status)" = "0:skipped" ]
 check "  the note names them" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -q h@example.com"
 check "  no write, branch untouched" bash -c "[ ! -s '$log' ] && [ '$(head_of "$BR")' = '$sha' ]"
+
+echo "prs 4b: a sibling lifecycle PR merged first -> a clean textual merge is still a wrong count, so the branch is rebuilt"
+# Retirements due on the same day are separate PRs, and the docs list their
+# notices by name (Java, Node.js, Python). The Java and Python ones are not
+# adjacent: the Node.js notice sits between them. Both make the identical edit to the README
+# count, so git merges them cleanly into a total that is one short.
+OLD_JAVA=$(fam_oldest_img java); OLD_JAVA_CYC=$(awk -F'\t' -v i="$OLD_JAVA" '$1 == i { print $3 }' "$work/members.tsv")
+OLD_PY=$(fam_oldest_img python); OLD_PY_CYC=$(awk -F'\t' -v i="$OLD_PY" '$1 == i { print $3 }' "$work/members.tsv")
+dep_of() { # IMAGE EOL FAMILY -- a deprecated record whose successor is the family's newest image
+  dep_entry "$1" "$2" "$(day -60)" | jq -c --arg s "$(fam_newest_img "$3")" --arg f "$3" '.successor = $s | .runtime = ($f + " x")'
+}
+two_retirements() {
+  echo "[$(dep_of "$OLD_NODE" "$(day -1)" node),$(dep_of "$OLD_JAVA" "$(day -1)" java),$(dep_of "$OLD_PY" "$(day -1)" python)]" | jq . > "$1/.github/lifecycle.json"
+  "$lc" render --root "$1"
+}
+fixtures r4b; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day -1)\""; set_rel python "$OLD_PY_CYC" eolFrom "\"$(day -1)\""
+set_rel eclipse-temurin "$OLD_JAVA_CYC" eolFrom "\"$(day -1)\""
+scenario r4b two_retirements
+run_prs
+BJ="lifecycle/retire-$OLD_JAVA"; BP="lifecycle/retire-$OLD_PY"
+check "two branches, both ok" [ "$rc:$(rrow "$OLD_JAVA" status):$(rrow "$OLD_PY" status)" = "0:ok:ok" ]
+# The Java retirement merges (squash: its tree on main); the Python PR stays open.
+s="$d/squash"; rm -rf "$s"; git clone -q "$origin" "$s"
+git -C "$s" checkout -q "origin/$BJ" -- . && git -C "$s" -c user.name=m -c user.email=m@example.com commit -qm "squash $BJ"; git -C "$s" push -q origin HEAD:main
+nsha=$(head_of "$BP")
+check "the Python branch is behind main" bash -c "! git -C '$origin' merge-base --is-ancestor main '$BP'"
+check "  and git merges it into main without a conflict" git -C "$origin" merge-tree --write-tree main "$BP"
+rm -rf "$d/merged"; mkdir "$d/merged"; mt=$(git -C "$origin" merge-tree --write-tree main "$BP")
+git -C "$origin" archive "$mt" | tar xf - -C "$d/merged"
+check "  into a tree that fails the lifecycle check" bash -c "! '$lc' check --root '$d/merged'"
+pr_stub "$BP" 502 OPEN "$(day -1)" retire "$OLD_PY"
+BNODE="lifecycle/retire-$OLD_NODE"; pr_stub "$BNODE" 503 OPEN "$(day -1)" retire "$OLD_NODE"   # the third one is open and untouched here
+for b in "$BP" "$BNODE"; do printf '%s' "$CHECKS_ALL" > "$stub/checks-${b//\//_}.json"; done
+: > "$log"; run_prs
+check "exit 0" [ "$rc" -eq 0 ]
+check "the Python branch was rebuilt: one commit on the new main" [ "$(git -C "$origin" rev-parse "$BP^")" = "$(main_sha)" ]
+check "  a new head commit" [ "$(head_of "$BP")" != "$nsha" ]
+check "  the PR was edited" bash -c "grep -q '^pr edit 502 ' '$log'"
+rm -rf "$d/branch"; mkdir "$d/branch"; git -C "$origin" archive "$BP" | tar xf - -C "$d/branch"
+check "  and the branch passes the lifecycle check, count included" "$lc" check --root "$d/branch"
+# The converse: main moves in an unrelated file, the rebuild equals the merge, the head stays.
+nsha=$(head_of "$BP"); : > "$log"
+s="$d/mover2"; rm -rf "$s"; git clone -q "$origin" "$s"; echo "# moved" >> "$s/SECURITY.md"
+git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam moved; git -C "$s" push -q origin HEAD:main
+run_prs
+check "unrelated main commit: exit 0, unchanged" [ "$rc:$(rrow "$OLD_PY" status)" = "0:unchanged" ]
+check "  head commit kept" [ "$(head_of "$BP")" = "$nsha" ]
+check "  nothing written" not_logged '^pr (edit|create)'
 
 echo "prs 6: closed unmerged for the same change -> not reopened"
 fixtures r6; py_ga; scenario r6

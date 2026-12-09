@@ -179,10 +179,14 @@ So, within `GITHUB_TOKEN` (a dispatch made with it does start a run):
   `lifecycle-superseded`, its branch deleted. Until then the merge bot refuses a retirement that
   `main`'s record no longer supports. So is an add overtaken by a newer line of the same runtime
   that merged first: the older line is no longer newer than the newest image (no backfill).
-- Several retirements due on the same day are separate pull requests that touch neighbouring lines,
-  so the second conflicts once the first merges; the next daily run rebuilds it from `main`. A
-  branch that is only behind `main`, with a clean merge, is left as it is, so the maintainer's
-  approval of its workflow runs stays valid.
+- Several actions due on the same day are separate pull requests that each rewrite shared derived
+  lines (the README count, the rendered parts of `docs/images.md`). Neighbouring catalog rows
+  conflict once the first merges, but rows that are not adjacent, and the identical count edit,
+  merge cleanly into a wrong total, so a clean `git merge-tree` is not enough. The next daily run
+  rebuilds the branch from `main` in a scratch worktree and compares trees: if merging the branch
+  into `main` gives exactly the rebuild's tree (`main` moved in unrelated files), the branch is left
+  as it is, so the maintainer's approval of its workflow runs stays valid; otherwise it is rebuilt
+  and force-pushed.
 
 ## Revisit if
 
