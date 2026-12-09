@@ -443,13 +443,16 @@ lines), and rebuilds it from scratch otherwise.
 place. One already at the target version is not rebuilt, but if its required checks never
 reported on its head commit, the workflows whose checks are missing are dispatched again. That
 holds for a branch that is merely behind `main` too, as long as `git merge-tree` says it merges
-cleanly (for a lifecycle branch, and the merge must also give exactly the tree a rebuild from
-`main` would, since a clean merge of the README count or the rendered docs can still be a wrong
-total): the ruleset does not require branches to be up to date, and a new head commit would void
-the maintainer's *Approve and run* for the bot's workflow runs, which the base branch policy needs
-before the merge bot can merge, so a daily rebuild of every behind branch meant no approval ever
-survived to the merge. Only a branch that would conflict with `main` (or, for a lifecycle branch, merge into a different tree than a rebuild makes) is rebuilt. A check
-that ran red stays red; it is not re-dispatched. A PR closed unmerged is not reopened for the same
+cleanly (for a lifecycle branch the merge must also give exactly the tree a rebuild from `main`
+would, since a clean merge of the README count or the rendered docs can still be a wrong total; the
+rebuild for that comparison uses the day the branch was built, so retire and deprecate branches,
+which stay open for days, still match, and a behind branch is edited and checked first, failing
+safe with an error row and nothing pushed): the ruleset does not require branches to be up to
+date, and a new head commit would void the maintainer's *Approve and run* for the bot's workflow
+runs, which the base branch policy needs before the merge bot can merge, so a daily rebuild of
+every behind branch meant no approval ever survived to the merge. Only a branch that would
+conflict with `main` (or, for a lifecycle branch, merge into a different tree than that rebuild
+makes) is rebuilt, as of today. A check that ran red stays red; it is not re-dispatched. A PR closed unmerged is not reopened for the same
 version. The pin-bump run summary has one row per tool: old and new version, class, PR, and what
 was done; a failed dispatch or an unreadable check-run list is an error there, and the run goes
 red.

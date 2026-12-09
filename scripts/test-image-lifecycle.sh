@@ -40,7 +40,7 @@ unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY DRY_RUN BASE_BRANCH LIFECYCLE_GH_STUB L
 
 # --- the base tree --------------------------------------------------------------
 base="$work/base"; mkdir -p "$base"
-(cd "$repo" && git ls-files -co --exclude-standard | tar cf - -T -) | tar xf - -C "$base"
+(cd "$repo" && git ls-files -co --exclude-standard | tar cf - -T -) | tar xmf - -C "$base"
 echo '[]' > "$base/.github/lifecycle.json"
 "$lc" render --root "$base"
 "$lc" members --root "$base" > "$work/members.tsv"
@@ -507,7 +507,8 @@ run_prs() {
   publish_eol
   out="$d/out"; res="$d/results.jsonl"; rc=0
   (cd "$d/clone" && PATH="$work/bin:$PATH" GITHUB_REPOSITORY=o/r LIFECYCLE_GH_STUB="$stub" LIFECYCLE_RESULTS="$res" \
-     LIFECYCLE_FIXTURES="$fx" LIFECYCLE_TODAY="$TODAY" FAKE_GH_LOG="$log" "$lc" prs) > "$out" 2>&1 || rc=$?
+     LIFECYCLE_FIXTURES="$fx" LIFECYCLE_TODAY="$TODAY" FAKE_GH_LOG="$log" \
+     GIT_COMMITTER_DATE="${TODAY}T12:00:00Z" "$lc" prs) > "$out" 2>&1 || rc=$?
 }
 rrow() { jq -r --arg i "$1" --arg f "$2" 'select(.image == $i) | .[$f]' "$res"; }
 logged()     { grep -qxF -- "$1" "$log"; }
@@ -550,7 +551,7 @@ check "  authored and committed by the bot" [ "$(git -C "$origin" log -1 --forma
 check "  it adds the image" bash -c "git -C '$origin' show '$BR:$PY_IMG/Dockerfile.ci' | grep -qx 'ARG BASE_IMAGE=python:$PY-slim-trixie'"
 check "  and touches nothing under .github/workflows/" bash -c "! git -C '$origin' diff --name-only main '$BR' | grep -q '^.github/workflows/'"
 check "  test.sh is committed executable" [ "$(git -C "$origin" ls-tree "$BR" "$PY_IMG/test.sh" | cut -c1-6)" = 100755 ]
-rm -rf "$d/branch"; mkdir "$d/branch"; git -C "$origin" archive "$BR" | tar xf - -C "$d/branch"
+rm -rf "$d/branch"; mkdir "$d/branch"; git -C "$origin" archive "$BR" | tar xmf - -C "$d/branch"
 check "  the branch passes the lifecycle check" "$lc" check --root "$d/branch"
 check "PR created" grep -q "^pr create --repo o/r --base main --head $BR --title Add $PY_IMG: Python $PY on Debian Trixie" "$log"
 check "Build and Push dispatched on the branch" logged "workflow run build-and-push.yml --repo o/r --ref $BR"
@@ -650,7 +651,7 @@ nsha=$(head_of "$BP")
 check "the Python branch is behind main" bash -c "! git -C '$origin' merge-base --is-ancestor main '$BP'"
 check "  and git merges it into main without a conflict" git -C "$origin" merge-tree --write-tree main "$BP"
 rm -rf "$d/merged"; mkdir "$d/merged"; mt=$(git -C "$origin" merge-tree --write-tree main "$BP")
-git -C "$origin" archive "$mt" | tar xf - -C "$d/merged"
+git -C "$origin" archive "$mt" | tar xmf - -C "$d/merged"
 check "  into a tree that fails the lifecycle check" bash -c "! '$lc' check --root '$d/merged'"
 pr_stub "$BP" 502 OPEN "$(day -1)" retire "$OLD_PY"
 BNODE="lifecycle/retire-$OLD_NODE"; pr_stub "$BNODE" 503 OPEN "$(day -1)" retire "$OLD_NODE"   # the third one is open and untouched here
@@ -660,8 +661,9 @@ check "exit 0" [ "$rc" -eq 0 ]
 check "the Python branch was rebuilt: one commit on the new main" [ "$(git -C "$origin" rev-parse "$BP^")" = "$(main_sha)" ]
 check "  a new head commit" [ "$(head_of "$BP")" != "$nsha" ]
 check "  the PR was edited" bash -c "grep -q '^pr edit 502 ' '$log'"
-rm -rf "$d/branch"; mkdir "$d/branch"; git -C "$origin" archive "$BP" | tar xf - -C "$d/branch"
-check "  and the branch passes the lifecycle check, count included" "$lc" check --root "$d/branch"
+# What lands on main is the merge of the branch into it, so that is what is checked.
+rm -rf "$d/merged"; mkdir "$d/merged"; git -C "$origin" archive "$(git -C "$origin" merge-tree --write-tree main "$BP")" | tar xmf - -C "$d/merged"
+check "  and merging it into main passes the lifecycle check, count included" "$lc" check --root "$d/merged"
 # The converse: main moves in an unrelated file, the rebuild equals the merge, the head stays.
 nsha=$(head_of "$BP"); : > "$log"
 s="$d/mover2"; rm -rf "$s"; git clone -q "$origin" "$s"; echo "# moved" >> "$s/SECURITY.md"
@@ -670,6 +672,58 @@ run_prs
 check "unrelated main commit: exit 0, unchanged" [ "$rc:$(rrow "$OLD_PY" status)" = "0:unchanged" ]
 check "  head commit kept" [ "$(head_of "$BP")" = "$nsha" ]
 check "  nothing written" not_logged '^pr (edit|create)'
+# A day later, main moves again in an unrelated file. The branch records the day it
+# was built (retired), which a rebuild made as of today would not reproduce.
+TODAY0=$TODAY; TODAY=$(day 1)
+nsha=$(head_of "$BP"); : > "$log"
+s="$d/mover3"; rm -rf "$s"; git clone -q "$origin" "$s"; echo "# moved again" >> "$s/SECURITY.md"
+git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam "moved again"; git -C "$s" push -q origin HEAD:main
+run_prs
+check "next day, unrelated main commit: exit 0, unchanged" [ "$rc:$(rrow "$OLD_PY" status)" = "0:unchanged" ]
+check "  head commit kept" [ "$(head_of "$BP")" = "$nsha" ]
+check "  nothing pushed or edited" not_logged '^pr (edit|create)'
+check "  the branch still records the day it was built" bash -c "git -C '$origin' show '$BP:.github/lifecycle.json' | jq -e --arg i '$OLD_PY' --arg d '$TODAY0' 'any(.[]; .image == \$i and .retired == \$d)'"
+TODAY=$TODAY0
+
+echo "prs 4d: a sibling lifecycle PR merged a day later -> the count is wrong again, so the branch is rebuilt, as of the new day"
+fixtures r4d; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day -1)\""; set_rel python "$OLD_PY_CYC" eolFrom "\"$(day -1)\""
+set_rel eclipse-temurin "$OLD_JAVA_CYC" eolFrom "\"$(day -1)\""
+scenario r4d two_retirements
+run_prs
+pr_stub "$BP" 502 OPEN "$(day -1)" retire "$OLD_PY"
+BNODE="lifecycle/retire-$OLD_NODE"; pr_stub "$BNODE" 503 OPEN "$(day -1)" retire "$OLD_NODE"
+for b in "$BP" "$BNODE"; do printf '%s' "$CHECKS_ALL" > "$stub/checks-${b//\//_}.json"; done
+TODAY0=$TODAY; TODAY=$(day 1)
+s="$d/squash"; rm -rf "$s"; git clone -q "$origin" "$s"
+git -C "$s" checkout -q "origin/$BJ" -- . && git -C "$s" -c user.name=m -c user.email=m@example.com commit -qm "squash $BJ"; git -C "$s" push -q origin HEAD:main
+nsha=$(head_of "$BP")
+check "the Python branch merges into main without a conflict" git -C "$origin" merge-tree --write-tree main "$BP"
+rm -rf "$d/merged"; mkdir "$d/merged"; git -C "$origin" archive "$(git -C "$origin" merge-tree --write-tree main "$BP")" | tar xmf - -C "$d/merged"
+check "  into a tree that fails the lifecycle check" bash -c "! '$lc' check --root '$d/merged'"
+: > "$log"; run_prs
+check "exit 0" [ "$rc" -eq 0 ]
+check "rebuilt: one commit on the new main, a new head, the PR edited" bash -c "[ \"\$(git -C '$origin' rev-parse '$BP^')\" = '$(main_sha)' ] && [ '$(head_of "$BP")' != '$nsha' ] && grep -q '^pr edit 502 ' '$log'"
+check "  as of the new day" bash -c "git -C '$origin' show '$BP:.github/lifecycle.json' | jq -e --arg i '$OLD_PY' --arg d '$TODAY' 'any(.[]; .image == \$i and .retired == \$d)'"
+rm -rf "$d/branch"; mkdir "$d/branch"; git -C "$origin" archive "$BP" | tar xmf - -C "$d/branch"
+check "  and the branch passes the lifecycle check" "$lc" check --root "$d/branch"
+
+echo "prs 4c: a deprecation adds a new lifecycle entry (announced); a day later, unrelated main commit -> head kept"
+fixtures r4c; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day 30)\""; scenario r4c
+run_prs
+DB="lifecycle/deprecate-$OLD_NODE"
+check "deprecate branch: exit 0, ok" [ "$rc:$(rrow "$OLD_NODE" status)" = "0:ok" ]
+pr_stub "$DB" 504 OPEN "$(day 30)" deprecate "$OLD_NODE"; printf '%s' "$CHECKS_ALL" > "$stub/checks-${DB//\//_}.json"
+TODAY0=$TODAY; TODAY=$(day 1)
+nsha=$(head_of "$DB"); : > "$log"
+s="$d/mover"; rm -rf "$s"; git clone -q "$origin" "$s"; echo "# moved" >> "$s/docs/pipeline.md"
+git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam moved; git -C "$s" push -q origin HEAD:main
+check "the branch is behind main" bash -c "! git -C '$origin' merge-base --is-ancestor main '$DB'"
+run_prs
+check "next day: exit 0, unchanged" [ "$rc:$(rrow "$OLD_NODE" status)" = "0:unchanged" ]
+check "  head commit kept" [ "$(head_of "$DB")" = "$nsha" ]
+check "  nothing pushed or edited" not_logged '^pr (edit|create)'
+check "  the branch announced it on the day it was built" bash -c "git -C '$origin' show '$DB:.github/lifecycle.json' | jq -e --arg i '$OLD_NODE' --arg d '$TODAY0' 'any(.[]; .image == \$i and .announced == \$d)'"
+TODAY=$TODAY0
 
 echo "prs 6: closed unmerged for the same change -> not reopened"
 fixtures r6; py_ga; scenario r6
@@ -700,7 +754,7 @@ fixtures r7b; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day -1)\""; scenario r
 run_prs
 RB_="lifecycle/retire-$OLD_NODE"
 check "retire: exit 0, ok" [ "$rc:$(rrow "$OLD_NODE" status)" = "0:ok" ]
-rm -rf "$d/branch"; mkdir "$d/branch"; git -C "$origin" archive "$RB_" | tar xf - -C "$d/branch"
+rm -rf "$d/branch"; mkdir "$d/branch"; git -C "$origin" archive "$RB_" | tar xmf - -C "$d/branch"
 check "  the directory is removed on the branch" [ ! -e "$d/branch/$OLD_NODE" ]
 check "  and the branch passes the lifecycle check" "$lc" check --root "$d/branch"
 check "  the body tells the owner about the package" grep -q 'Delete this package' "$log.body"

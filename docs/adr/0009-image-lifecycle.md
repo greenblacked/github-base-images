@@ -186,7 +186,13 @@ So, within `GITHUB_TOKEN` (a dispatch made with it does start a run):
   rebuilds the branch from `main` in a scratch worktree and compares trees: if merging the branch
   into `main` gives exactly the rebuild's tree (`main` moved in unrelated files), the branch is left
   as it is, so the maintainer's approval of its workflow runs stays valid; otherwise it is rebuilt
-  and force-pushed.
+  and force-pushed. A rebuild writes its day into the tree (`retired` for a retirement, `announced`
+  for a new deprecation, which exceptions an add copies), and these pull requests stay open for
+  days, so the comparison rebuilds as of the day the branch was built: the date the branch itself
+  records, else the UTC day of its head commit. A branch kept this way is not rebuilt on a later
+  day just because the date moved; a branch that is rebuilt is rebuilt as of today. A behind branch
+  therefore goes through the edit and the lifecycle check before it can be kept; if either fails,
+  the run reports an error for it and pushes nothing.
 
 ## Revisit if
 

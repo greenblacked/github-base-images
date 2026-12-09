@@ -1043,34 +1043,51 @@ one_action() { # ACTION-JSON
   fi
 
   # --- rebuild the branch from the base, in a throwaway worktree.
-  rm -rf "$wt"
-  local_run git worktree add --quiet --detach "$wt" "origin/$base"
-  local rc=0 args=()
+  local rc=0 args=() why="" build_day="$today"
   case "$action" in
     add)       args=(add --image "$img" --upstream "$(jq -r .upstream <<<"$a")" --lts "$(jq -r .lts <<<"$a")") ;;
     deprecate) args=(deprecate --image "$img" --eol "$(jq -r .eol <<<"$a")" --successor "$(jq -r .successor <<<"$a")") ;;
     retire)    args=(retire --image "$img") ;;
   esac
-  LIFECYCLE_TODAY="$today" "$BASH" "$script_dir/image-lifecycle.sh" apply "${args[@]}" --root "$wt" \
-    > "$work/apply-$slug.out" 2> "$work/apply-$slug.err" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    note="${note}the edit failed (exit $rc): $(tail -3 "$work/apply-$slug.err" | tr '\n' ' ')"
-    row error "none"; return 1
-  fi
-  rc=0; LIFECYCLE_TODAY="$today" "$BASH" "$script_dir/image-lifecycle.sh" check --root "$wt" 2> "$work/check-$slug.err" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    note="${note}the edited tree fails the lifecycle check: $(grep '^error' "$work/check-$slug.err" | head -3 | tr '\n' ' ')"
-    row error "none"; return 1
-  fi
-  local_run git -C "$wt" add -A
+  rebuild() { # DAY -- the tree on a base checkout, edited and checked as of DAY; 1 sets $why
+    local r=0
+    # A second rebuild finds the first one's worktree still registered: prune it.
+    rm -rf "$wt"; git worktree prune
+    # In an `if`/`||` context errexit is off, so each step is checked here.
+    local_run git worktree add --quiet --detach "$wt" "origin/$base" || { why="git worktree add failed"; return 1; }
+    LIFECYCLE_TODAY="$1" "$BASH" "$script_dir/image-lifecycle.sh" apply "${args[@]}" --root "$wt" \
+      > "$work/apply-$slug.out" 2> "$work/apply-$slug.err" || r=$?
+    if [ "$r" -ne 0 ]; then
+      why="the edit failed (exit $r): $(tail -3 "$work/apply-$slug.err" | tr '\n' ' ')"; return 1
+    fi
+    r=0; LIFECYCLE_TODAY="$1" "$BASH" "$script_dir/image-lifecycle.sh" check --root "$wt" 2> "$work/check-$slug.err" || r=$?
+    if [ "$r" -ne 0 ]; then
+      why="the edited tree fails the lifecycle check: $(grep '^error' "$work/check-$slug.err" | head -3 | tr '\n' ' ')"; return 1
+    fi
+    local_run git -C "$wt" add -A || { why="git add failed in the rebuild"; return 1; }
+  }
   # A branch that is behind the base stays only when merging it gives exactly
-  # the tree a rebuild just made. A clean textual merge is not enough: sibling
+  # the tree a rebuild makes. A clean textual merge is not enough: sibling
   # lifecycle PRs each rewrite shared derived lines (the README count, the
   # rendered docs), identically, and git merges that cleanly into a wrong total.
-  if [ -n "$merge_tree" ] && [ "$(git -C "$wt" write-tree)" = "$merge_tree" ]; then
-    behind_clean=1; note=""
-    heal "$remote_sha"
-    return $?
+  # The rebuild writes its day into the tree (retired, announced, and which
+  # exceptions an add copies), so for this comparison it is made as of the day
+  # the branch was built; otherwise a branch kept open for days, with main moving,
+  # would never match and be rebuilt every day.
+  local built=""
+  if [ -n "$merge_tree" ]; then
+    build_day=$(built_on "$remote_sha")
+    if rebuild "$build_day"; then
+      built=$build_day
+      if [ "$(git -C "$wt" write-tree)" = "$merge_tree" ]; then
+        behind_clean=1; note=""
+        heal "$remote_sha"
+        return $?
+      fi
+    fi
+  fi
+  if [ "$built" != "$today" ]; then
+    rebuild "$today" || { note="${note}$why"; row error "none"; return 1; }
   fi
   # GITHUB_TOKEN may not push workflow files, and nothing here should change
   # them: stop rather than push a branch that is refused or, worse, accepted.
@@ -1130,6 +1147,19 @@ ci_missing() { # SHA
     jq -e --arg c "$c" 'any(.check_runs[]; .name == $c and .conclusion != "cancelled")' <<<"$out" >/dev/null || missing="$missing $wf"
   done
   printf '%s' "${missing# }"
+}
+# The day a lifecycle branch was built as of: the date it recorded for the image
+# (retired for a retirement, announced for a deprecation), else the UTC day of
+# its head commit (an add records none), else today.
+built_on() { # HEAD_SHA
+  local d=""
+  case "$action" in
+    retire)    d=$(git show "$1:.github/lifecycle.json" 2>/dev/null | jq -r --arg i "$img" '.[] | select(.image == $i) | .retired // empty' 2>/dev/null || true) ;;
+    deprecate) d=$(git show "$1:.github/lifecycle.json" 2>/dev/null | jq -r --arg i "$img" '.[] | select(.image == $i) | .announced // empty' 2>/dev/null || true) ;;
+  esac
+  is_date "$d" || d=$(TZ=UTC git show -s --date=format-local:%Y-%m-%d --format=%cd "$1" 2>/dev/null || true)
+  is_date "$d" || d=$today
+  printf '%s' "$d"
 }
 # Sets merge_tree to the tree `git merge-tree --write-tree` (git 2.38) makes of
 # merging HEAD_SHA into the base, when that merge is clean. The caller keeps the
