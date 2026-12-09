@@ -624,6 +624,15 @@ check "exit 0, skipped" [ "$rc:$(rrow "$PY_IMG" status)" = "0:skipped" ]
 check "  the note names them" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -q h@example.com"
 check "  no write, branch untouched" bash -c "[ ! -s '$log' ] && [ '$(head_of "$BR")' = '$sha' ]"
 
+# redate_head BRANCH DAY -- the bot's head commit of BRANCH, committed just after UTC midnight of DAY
+# (same tree, same author and committer), force-pushed.
+redate_head() {
+  local s="$d/redate"; rm -rf "$s"; git clone -q "$origin" "$s"; git -C "$s" checkout -q "origin/$1"
+  GIT_COMMITTER_DATE="$2T00:05:00Z" GIT_COMMITTER_NAME=github-actions GIT_COMMITTER_EMAIL="$BOT" \
+    git -C "$s" commit -q --amend --no-edit --no-gpg-sign
+  git -C "$s" push -q --force origin "HEAD:refs/heads/$1"
+}
+
 echo "prs 4b: a sibling lifecycle PR merged first -> a clean textual merge is still a wrong count, so the branch is rebuilt"
 # Retirements due on the same day are separate PRs, and the docs list their
 # notices by name (Java, Node.js, Python). The Java and Python ones are not
@@ -683,6 +692,16 @@ check "next day, unrelated main commit: exit 0, unchanged" [ "$rc:$(rrow "$OLD_P
 check "  head commit kept" [ "$(head_of "$BP")" = "$nsha" ]
 check "  nothing pushed or edited" not_logged '^pr (edit|create)'
 check "  the branch still records the day it was built" bash -c "git -C '$origin' show '$BP:.github/lifecycle.json' | jq -e --arg i '$OLD_PY' --arg d '$TODAY0' 'any(.[]; .image == \$i and .retired == \$d)'"
+# The recorded day wins over the commit's: the head commit is dated just after the
+# next UTC midnight, yet the branch records $TODAY0, and a day later it is still kept.
+TODAY=$TODAY0; redate_head "$BP" "$(day 1)"; TODAY=$(day 2)
+nsha=$(head_of "$BP"); : > "$log"
+s="$d/mover4"; rm -rf "$s"; git clone -q "$origin" "$s"; echo "# moved a third time" >> "$s/SECURITY.md"
+git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam "moved a third time"; git -C "$s" push -q origin HEAD:main
+run_prs
+check "head commit dated after the next midnight, a day on: exit 0, unchanged" [ "$rc:$(rrow "$OLD_PY" status)" = "0:unchanged" ]
+check "  head commit kept" [ "$(head_of "$BP")" = "$nsha" ]
+check "  nothing pushed or edited" not_logged '^pr (edit|create)'
 TODAY=$TODAY0
 
 echo "prs 4d: a sibling lifecycle PR merged a day later -> the count is wrong again, so the branch is rebuilt, as of the new day"
@@ -723,6 +742,65 @@ check "next day: exit 0, unchanged" [ "$rc:$(rrow "$OLD_NODE" status)" = "0:unch
 check "  head commit kept" [ "$(head_of "$DB")" = "$nsha" ]
 check "  nothing pushed or edited" not_logged '^pr (edit|create)'
 check "  the branch announced it on the day it was built" bash -c "git -C '$origin' show '$DB:.github/lifecycle.json' | jq -e --arg i '$OLD_NODE' --arg d '$TODAY0' 'any(.[]; .image == \$i and .announced == \$d)'"
+# The recorded day wins over the commit's here too: the head commit is dated just after
+# the next UTC midnight, the branch announced on $TODAY0, and a day later it is still kept.
+TODAY=$TODAY0; redate_head "$DB" "$(day 1)"; TODAY=$(day 2)
+nsha=$(head_of "$DB"); : > "$log"
+s="$d/mover"; rm -rf "$s"; git clone -q "$origin" "$s"; echo "# moved again" >> "$s/docs/pipeline.md"
+git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam "moved again"; git -C "$s" push -q origin HEAD:main
+run_prs
+check "head commit dated after the next midnight, a day on: exit 0, unchanged" [ "$rc:$(rrow "$OLD_NODE" status)" = "0:unchanged" ]
+check "  head commit kept" [ "$(head_of "$DB")" = "$nsha" ]
+check "  nothing pushed or edited" not_logged '^pr (edit|create)'
+TODAY=$TODAY0
+
+with_eol_state() { echo "[$(dep_entry "$OLD_NODE" "$(day -1)" "$(day -60)")]" > "$1/.github/lifecycle.json"; "$lc" render --root "$1"; }
+
+echo "prs 4f: an add copied a sibling's exception that expires tomorrow; two days on, unrelated main commit -> head kept"
+# The rebuild for the comparison copies only unexpired exceptions, so it is made as of
+# the day the branch was built: as of today it would not copy this one, and never match.
+PY_SIB=$(fam_newest_img python)
+with_exception() {
+  jq --arg i "$PY_SIB" --arg e "$(day 1)" '. + [{image: $i, id: "CVE-2030-0002", package: "x", installed: "1", reason: "r",
+     upstream: "u", expires: $e, purls: ["pkg:npm/x@1"]}]' "$1/.github/vuln-exceptions.json" > "$1/x" && mv "$1/x" "$1/.github/vuln-exceptions.json"
+}
+fixtures r4f; py_ga; scenario r4f with_exception
+run_prs
+check "add branch: exit 0, ok" [ "$rc:$(rrow "$PY_IMG" status)" = "0:ok" ]
+check "  it copied the sibling's exception, expiring tomorrow" bash -c "git -C '$origin' show '$BR:.github/vuln-exceptions.json' | jq -e --arg i '$PY_IMG' --arg e '$(day 1)' 'any(.[]; .image == \$i and .expires == \$e)'"
+pr_stub "$BR" 506 OPEN "python:$PY-slim-trixie" add "$PY_IMG"; printf '%s' "$CHECKS_ALL" > "$stub/checks-${BR//\//_}.json"
+TODAY0=$TODAY; TODAY=$(day 2)
+nsha=$(head_of "$BR"); : > "$log"
+s="$d/mover"; rm -rf "$s"; git clone -q "$origin" "$s"; echo "# moved" >> "$s/SECURITY.md"
+git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam moved; git -C "$s" push -q origin HEAD:main
+check "the branch is behind main" bash -c "! git -C '$origin' merge-base --is-ancestor main '$BR'"
+run_prs
+check "exit 0, unchanged" [ "$rc:$(rrow "$PY_IMG" status)" = "0:unchanged" ]
+check "  head commit kept" [ "$(head_of "$BR")" = "$nsha" ]
+check "  nothing pushed or edited" not_logged '^pr (edit|create)'
+TODAY=$TODAY0
+
+echo "prs 4g: a behind retire branch whose rebuild fails the lifecycle check -> error row, nothing pushed"
+# The next day main gains a commit that merges cleanly but breaks the check: a docs
+# bullet of another family goes missing, so the rebuild on that main fails.
+fixtures r4g; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day -1)\""; scenario r4g with_eol_state
+run_prs
+RG="lifecycle/retire-$OLD_NODE"
+check "retire branch: exit 0, ok" [ "$rc:$(rrow "$OLD_NODE" status)" = "0:ok" ]
+pr_stub "$RG" 507 OPEN "$(day -1)" retire "$OLD_NODE"; printf '%s' "$CHECKS_ALL" > "$stub/checks-${RG//\//_}.json"
+s="$d/breaker"; rm -rf "$s"; git clone -q "$origin" "$s"
+awk -v b="- **\`$PY_SIB\`**" 'index($0, b) == 1 { skip = 1; next } skip && /^  / { next } { skip = 0; print }' "$s/docs/images.md" > "$s/x" && mv "$s/x" "$s/docs/images.md"
+git -C "$s" -c user.name=m -c user.email=m@example.com commit -qam "drop a bullet"; git -C "$s" push -q origin HEAD:main
+TODAY0=$TODAY; TODAY=$(day 1)
+nsha=$(head_of "$RG"); : > "$log"
+check "the branch is behind main" bash -c "! git -C '$origin' merge-base --is-ancestor main '$RG'"
+check "  and merges into it cleanly" git -C "$origin" merge-tree --write-tree main "$RG"
+run_prs
+check "exit 1, an error row" [ "$rc:$(rrow "$OLD_NODE" status)" = "1:error" ]
+check "  the note says it was behind and why the edit was refused, not that it was rebuilt" \
+  bash -c "n=\$(jq -r 'select(.image == \"$OLD_NODE\") | .note' '$res'); [[ \$n == 'behind main; the edited tree fails the lifecycle check:'* ]] && [[ \$n != *'rebuilt because'* ]]"
+check "  head unchanged" [ "$(head_of "$RG")" = "$nsha" ]
+check "  no PR edit or create, nothing dispatched" not_logged '^(pr (edit|create)|workflow run)'
 TODAY=$TODAY0
 
 echo "prs 6: closed unmerged for the same change -> not reopened"
@@ -742,7 +820,6 @@ check "closed by this workflow as no longer due: not a veto, a fresh PR opens" [
 check "  created, not reopened" bash -c "grep -q '^pr create .* --head $BR ' '$log' && ! grep -q '^pr reopen' '$log'"
 
 echo "prs 7: deprecate, then retire, through pull requests"
-with_eol_state() { echo "[$(dep_entry "$OLD_NODE" "$(day -1)" "$(day -60)")]" > "$1/.github/lifecycle.json"; "$lc" render --root "$1"; }
 fixtures r7; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day 30)\""; scenario r7
 run_prs
 DB="lifecycle/deprecate-$OLD_NODE"

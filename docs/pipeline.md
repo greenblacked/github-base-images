@@ -452,10 +452,10 @@ date, and a new head commit would void the maintainer's *Approve and run* for th
 runs, which the base branch policy needs before the merge bot can merge, so a daily rebuild of
 every behind branch meant no approval ever survived to the merge. Only a branch that would
 conflict with `main` (or, for a lifecycle branch, merge into a different tree than that rebuild
-makes) is rebuilt, as of today. A check that ran red stays red; it is not re-dispatched. A PR closed unmerged is not reopened for the same
-version. The pin-bump run summary has one row per tool: old and new version, class, PR, and what
-was done; a failed dispatch or an unreadable check-run list is an error there, and the run goes
-red.
+makes) is rebuilt, as of today. A check that ran red stays red; it is not re-dispatched. A PR
+closed unmerged is not reopened for the same version. The pin-bump run summary has one row per
+tool: old and new version, class, PR, and what was done; a failed dispatch or an unreadable
+check-run list is an error there, and the run goes red.
 
 A pin-bump branch with a commit by anyone else, as author or as committer, is not touched at all:
 not rebuilt, not re-dispatched, and not merged. That includes the merge commit GitHub's *Update

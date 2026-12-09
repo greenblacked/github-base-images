@@ -994,7 +994,7 @@ one_action() { # ACTION-JSON
   action=$(jq -r .action <<<"$a"); img=$(jq -r .image <<<"$a"); key=$(jq -r .key <<<"$a")
   branch="lifecycle/$action-$img"; slug=${branch//\//_}; wt="$work/wt-$action-$img"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_key="" closed_same note="" errors="" status=""
-  local result_action="" behind_clean="" merge_tree=""
+  local result_action="" behind_clean="" merge_tree="" behind=""
 
   row() { # STATUS ACTION
     jq -nc --arg a "$action" --arg i "$img" --arg k "$key" --arg pr "$pr_url" --arg s "$1" --arg act "$2" --arg n "$note" \
@@ -1039,7 +1039,7 @@ one_action() { # ACTION-JSON
       return $?
     fi
     clean_merge_tree "$remote_sha"
-    note="${note}rebuilt because the branch was behind $base. "
+    behind=1
   fi
 
   # --- rebuild the branch from the base, in a throwaway worktree.
@@ -1074,9 +1074,9 @@ one_action() { # ACTION-JSON
   # exceptions an add copies), so for this comparison it is made as of the day
   # the branch was built; otherwise a branch kept open for days, with main moving,
   # would never match and be rebuilt every day.
-  local built=""
+  local built="" tried=""
   if [ -n "$merge_tree" ]; then
-    build_day=$(built_on "$remote_sha")
+    build_day=$(built_on "$remote_sha"); tried=$build_day
     if rebuild "$build_day"; then
       built=$build_day
       if [ "$(git -C "$wt" write-tree)" = "$merge_tree" ]; then
@@ -1087,8 +1087,10 @@ one_action() { # ACTION-JSON
     fi
   fi
   if [ "$built" != "$today" ]; then
-    rebuild "$today" || { note="${note}$why"; row error "none"; return 1; }
+    # The comparison's rebuild was already made as of today and failed: do not run it again.
+    if [ "$tried" = "$today" ] || ! rebuild "$today"; then note="${note}${behind:+behind $base; }$why"; row error "none"; return 1; fi
   fi
+  note="${note}${behind:+rebuilt because the branch was behind $base. }"
   # GITHUB_TOKEN may not push workflow files, and nothing here should change
   # them: stop rather than push a branch that is refused or, worse, accepted.
   if git -C "$wt" diff --cached --name-only | grep -q '^\.github/workflows/'; then

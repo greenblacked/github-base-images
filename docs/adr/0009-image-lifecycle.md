@@ -192,7 +192,9 @@ So, within `GITHUB_TOKEN` (a dispatch made with it does start a run):
   records, else the UTC day of its head commit. A branch kept this way is not rebuilt on a later
   day just because the date moved; a branch that is rebuilt is rebuilt as of today. A behind branch
   therefore goes through the edit and the lifecycle check before it can be kept; if either fails,
-  the run reports an error for it and pushes nothing.
+  the run reports an error for it and pushes nothing. A kept add branch can therefore carry an
+  exception it copied that has since expired (the sibling's own entry has expired too); the
+  lifecycle check only warns about an expired exception, and the branch is not rebuilt for it.
 
 ## Revisit if
 
