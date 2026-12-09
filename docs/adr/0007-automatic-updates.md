@@ -119,6 +119,13 @@ bump live sooner runs *Build and Push to GHCR* on `main` by hand.
   required checks never reported on its head commit (a dispatch that failed, say), each workflow
   whose checks are missing is dispatched again; and if it is
   an `auto` PR with auto-merge off while the ruleset now qualifies, auto-merge is turned on. A
+  branch that is behind `main` is kept only when the same bump, run again on `main` as it is now,
+  gives exactly the tree that merge gives. A clean textual merge is not enough: npm, Playwright
+  and Composer are pinned in several images, and a bump opened before the lifecycle added an image
+  merges cleanly while leaving that image's copy behind, which the shared-pin check in `lint.sh`
+  would refuse and `check-pins.sh`, which reads only the first matching image, could miss. Such a
+  branch is rebuilt instead. The bump is run once for this, for an `auto` unit only on that
+  behind-and-clean path, and the rebuild reuses it. A
   check that ran and failed is left red: it is a result for a human, and re-dispatching it
   weekly would only burn runners. A PR a maintainer closed unmerged is not reopened for the
   same version. A tool that fails, including a failed dispatch or an unreadable check-run
