@@ -8,6 +8,6 @@
 # scripts/check-pins.sh tracks it, and scripts/bump-pins.sh rewrites the
 # version and hashes together, at least seven days after the release, on a
 # pin-bump PR. scripts/lint.sh reads the version from here for its local run.
-zizmor==1.32.0 \
-    --hash=sha256:0cdd38fca6eb34ceb567548548d706332e3535ea66894b9168c048e03207b68c \
-    --hash=sha256:84a6acb975accc13408786a2bd274b572537ca19c933ebbc13e78f3988562071
+zizmor==1.33.1 \
+    --hash=sha256:0927b0f2f86d67a98444ae7fe2529963e29ffc3acff73e588f479f33361c926c \
+    --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
