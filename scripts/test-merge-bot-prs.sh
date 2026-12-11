@@ -870,6 +870,106 @@ check "the scheduled rebuild on main asks too (the daily backstop)" \
   bash -c "job_b=\$(awk '\$0 == \"  request-merge:\" { p = 1 } p' '$wf/build-and-push.yml'); printf '%s\n' \"\$job_b\" | grep -qF \"github.event_name == 'schedule' && github.ref == 'refs/heads/main'\""
 check "the hourly schedule is kept" grep -qF "cron: '37 * * * *'" "$wf/merge-bot-prs.yml"
 
+echo "case 25: PRs opened by the configured GitHub App (BOT_APP_SLUG) are accepted, and only those"
+# pin-bump.yml and image-lifecycle.yml push and open PRs with an App token when
+# one is set up: their author is "<slug>[bot]", an account of type Bot. The
+# commits on the branch are still github-actions[bot]'s.
+# author N LOGIN TYPE -- who GitHub says opened PR N.
+author() {
+  jq --argjson n "$1" --arg l "$2" --arg t "$3" 'map(if .number == $n then .user = {login: $l, type: $t} else . end)' \
+    "$stub/prs.json" > "$stub/p.tmp" && mv "$stub/p.tmp" "$stub/prs.json"
+}
+app_scenario() { # NAME -- an App-authored pin-bump PR (251) and lifecycle PR (252), green, the bot's own commits
+  scenario "$1"
+  pr 251 pin-bump "$H1"; author 251 'my-app[bot]' Bot
+  pr 252 lifecycle "$H2"; author 252 'my-app[bot]' Bot
+}
+app_scenario twentyfive
+run_bot BOT_APP_SLUG=my-app
+check "exit 0" [ "$rc" -eq 0 ]
+expect 251 status merged
+expect 252 status merged
+check "  the pin-bump PR merged, leased to its head" logged "pr merge 251 --repo o/r --squash --match-head-commit $H1"
+check "  the lifecycle PR merged, leased to its head" logged "pr merge 252 --repo o/r --squash --match-head-commit $H2"
+check "  main published once" [ "$(grep -c '^workflow run .* --ref main$' "$log")" -eq 2 ]
+
+app_scenario twentyfive-b
+pr 253 pin-bump "$H3"; author 253 'my-app[bot]' User
+run_bot BOT_APP_SLUG=my-app
+check "the same login with the account type User is rejected: no row, no merge" \
+  bash -c "[ \"\$(jq -s 'map(.pr) | sort | join(\",\")' '$res')\" = '\"251,252\"' ]"
+check "  nothing merged for it" not_logged '^pr merge 253 '
+check "  and it is counted among the PRs left alone" grep -q '2 bot pull request(s) considered; 1 other open pull request(s) left alone' "$out"
+
+app_scenario twentyfive-c
+pr 254 pin-bump "$H3"; author 254 'other-app[bot]' Bot
+pr 255 lifecycle "$H3"; author 255 'github-actions-evil[bot]' Bot
+pr 256 pin-bump "$H3"; author 256 'someone' User
+run_bot BOT_APP_SLUG=my-app
+check "an unconfigured *[bot] login, a look-alike and a person are rejected" \
+  bash -c "[ \"\$(jq -s 'map(.pr) | sort | join(\",\")' '$res')\" = '\"251,252\"' ] && ! grep -qE '^pr merge 25[456] ' '$log'"
+
+app_scenario twentyfive-d
+run_bot
+check "App not configured (BOT_APP_SLUG unset): its PRs are not candidates" [ ! -s "$res" ]
+check "  and nothing is written" no_writes
+check "  all are counted as others" grep -q '0 bot pull request(s) considered; 2 other open pull request(s) left alone' "$out"
+app_scenario twentyfive-e
+run_bot BOT_APP_SLUG=
+check "an empty BOT_APP_SLUG is the same as unset" [ ! -s "$res" ]
+check "  and nothing is written" no_writes
+
+app_scenario twentyfive-f
+run_bot 'BOT_APP_SLUG=my-app[bot]'
+check "a slug that already carries [bot] is invalid: ignored, nothing trusted" [ ! -s "$res" ]
+check "  and nothing is written" no_writes
+check "  a warning says so, without printing the value" bash -c "grep -q 'BOT_APP_SLUG is not a bare GitHub App slug' '$out' && ! grep -q 'my-app' '$out'"
+app_scenario twentyfive-g
+run_bot 'BOT_APP_SLUG=*'
+check "a wildcard is invalid: ignored" [ ! -s "$res" ]
+check "  and nothing is written" no_writes
+app_scenario twentyfive-h
+run_bot 'BOT_APP_SLUG=my-app,other'
+check "a list is invalid: ignored" [ ! -s "$res" ]
+check "  and nothing is written" no_writes
+
+# github-actions[bot] is accepted whether or not an App is configured; the
+# App's login is accepted only on the two branch prefixes the scripts push.
+scenario twentyfive-i
+pr 257 pin-bump "$H1"; pr 258 lifecycle "$H2"
+pr 259 dependabot "$H3"; author 259 'my-app[bot]' Bot
+jq --arg s "$H1" '. + [{number: 260, user: {login: "my-app[bot]", type: "Bot"}, labels: [], head: {ref: "feature/x", sha: $s, repo: {full_name: "o/r"}}},
+                        {number: 261, user: {login: "my-app[bot]", type: "Bot"}, labels: [], head: {ref: "pin-bump/tool-261", sha: $s, repo: {full_name: "fork/r"}}}]' \
+  "$stub/prs.json" > "$stub/p.tmp" && mv "$stub/p.tmp" "$stub/prs.json"
+run_bot BOT_APP_SLUG=my-app
+check "github-actions[bot] PRs still merge with an App configured" bash -c "[ \"\$(jq -r 'select(.pr == 257 or .pr == 258) | .status' '$res' | sort -u)\" = merged ]"
+check "the App's login is not accepted on a dependabot/ branch, a feature branch or a fork's branch" \
+  bash -c "[ \"\$(jq -s 'map(.pr) | sort | join(\",\")' '$res')\" = '\"257,258\"' ] && ! grep -qE '^pr merge 2(59|60|61) ' '$log'"
+run_bot
+check "and without one" bash -c "[ \"\$(jq -r 'select(.pr == 257 or .pr == 258) | .status' '$res' | sort -u)\" = merged ]"
+
+# The commit rules do not move: an App-authored PR whose branch carries a
+# maintainer's commit, or a commit authored by the App itself, is left alone.
+scenario twentyfive-j
+pr 262 pin-bump "$H3"; author 262 'my-app[bot]' Bot
+commit "$H3" "$OLDMAIN" 'github-actions[bot]' "$GHA_EMAIL" maintainer m@example.com false | jq -s . > "$stub/commits-262.json"
+pr 263 lifecycle "$H1"; author 263 'my-app[bot]' Bot
+commit "$H1" "$OLDMAIN" 'my-app[bot]' '123+my-app[bot]@users.noreply.github.com' 'my-app[bot]' '123+my-app[bot]@users.noreply.github.com' false | jq -s . > "$stub/commits-263.json"
+run_bot BOT_APP_SLUG=my-app
+expect 262 status skipped
+expect 263 status skipped
+check "  a maintainer's commit, and a commit under the App's own identity, both stop the merge" no_writes
+# Hold, red checks and cooldown apply to its PRs as to any bot PR.
+scenario twentyfive-k
+pr 264 pin-bump "$H1" hold; author 264 'my-app[bot]' Bot
+pr 265 lifecycle "$H2"; author 265 'my-app[bot]' Bot; checks 265 failure success success success
+pr 266 pin-bump "$H3"; author 266 'my-app[bot]' Bot; pin_marker 266 review 2026-09-30
+run_bot BOT_APP_SLUG=my-app MERGE_BOT_TODAY=2026-10-01
+expect 264 status held
+expect 265 status red
+expect 266 status waiting
+check "  none merged" not_logged '^pr merge'
+
 echo
 echo "$pass passed, $failures failed"
 [ "$failures" -eq 0 ]

@@ -306,8 +306,8 @@ For each tool that is behind, it opens (or refreshes) one PR on a `pin-bump/<too
 the version and its checksums rewritten by `scripts/bump-pins.sh`. Pins kept in more than one
 place move together: kubectl in `ci-tools` and `ci-cloud`, Composer in every PHP image, gitleaks
 in `ci-security` and `.github/tool-pins.env` (the copy `security.yml` runs), npm and Playwright in
-every Node image. No bump-managed pin lives under `.github/workflows/`: the bot pushes with the
-workflow token, which GitHub refuses for any change to a workflow file, so a tool a workflow step
+every Node image. No bump-managed pin lives under `.github/workflows/`: the bot's token, the
+workflow token or the App's (never granted `workflows`), cannot push a change to a workflow file, so a tool a workflow step
 downloads itself (gitleaks in `security.yml`, osv-scanner in `build-image.yml`) is pinned in
 `.github/tool-pins.env` as plain `KEY=value` lines, and the step reads it from its checkout: exactly
 one line per key, a value of the right shape, or the step fails. `bump-pins.sh --check` (run by
@@ -364,12 +364,40 @@ release date they like, but not the day this repository first saw the release.
 | `review` | no vendor checksum (AWS CLI, gcloud: trust-on-first-use), no vendor release date (the Docker CLI's apt index carries none), or a major version | labelled `needs-review` as information; merges itself once green **and** 7 days after its PR first carried that version |
 | deferred | released less than 7 days ago, or its release date could not be established | no PR until it is 7 days old by a date that can be read |
 
-A push made with the workflow token starts no workflow, so pin-bump dispatches *Build and Push to
-GHCR* and *Security* on the branch. Their check runs land on the PR's head commit. The dispatched
-build is planned like a pull request and builds only the images the bump touches
-([Which images a run builds](#which-images-a-run-builds)). For the same reason, `Dependency review`
-also runs on a dispatch from any branch but `main`, comparing it with `main`
-([Repository security checks](security.md#repository-security-checks)).
+**How CI starts on a bot branch** depends on the token that pushes it
+([ADR 0008](adr/0008-self-updating.md#amendment-2026-12-11-the-update-branches-are-pushed-with-a-github-app-token)):
+
+- **With the GitHub App configured** ([setup below](#the-github-app-for-bot-branches)), pin bump and
+  image lifecycle push their branches and open and edit their PRs with a short-lived installation
+  token of that App, which is scoped to this repository and to contents and pull requests
+  write. What an App token pushes or opens starts workflows like anyone's, so the `pull_request`
+  runs of Build and Push and Security start by themselves, with no maintainer's click, and
+  nothing is dispatched after a push (a dispatch too would run CI twice). The PR's author is then
+  `<app-slug>[bot]`. The commits stay `github-actions[bot]`'s.
+- **Without it** (the variable or the secret is empty), the workflow token is used, as before the
+  App existed. A push made with it starts no workflow, and a `pull_request` run it does start
+  can wait as *action required* for a maintainer's click, which the base branch policy then holds
+  the merge on. So pin bump and the lifecycle dispatch *Build and Push to GHCR* and *Security* on
+  the branch, and their check runs land on the PR's head commit. The dispatched build is planned like a pull
+  request and builds only the images the bump touches
+  ([Which images a run builds](#which-images-a-run-builds)). For the same reason, `Dependency
+  review` also runs on a dispatch from any branch but `main`, comparing it with `main`
+  ([Repository security checks](security.md#repository-security-checks)).
+
+The heal below depends on the mode too, because a dispatched run does not satisfy the branch
+ruleset's required checks ([Security](security.md#required-checks)). Without the App, it dispatches
+CI for a head commit whose required checks never reported (a lost dispatch, say). With the App it
+never dispatches: a head with no `pull_request` run of Build and Push or of Security that is
+neither cancelled, stale nor *action required* is rebuilt and pushed with the App token, which
+starts them. That includes a PR that was already open when the App was adopted, pushed with the
+workflow token, whose dispatched checks are green but whose `pull_request` runs are held or
+missing. An up-to-date head is rebuilt as of the day it was built, so a re-push changes no dated
+field (a deprecation's announcement date, a retirement's date). A run that failed to start
+(`startup_failure`) counts as present, so it is not re-pushed every day, but the row says so. A
+head that was already pushed with the App token (recorded in the PR body) and still has no usable
+run is not pushed again: the row is an error saying App pushes appear to be held. The
+reads and the dispatch use the workflow's own token: the App is given neither `actions` nor
+`checks`.
 
 **Merging.** [merge-bot-prs.yml](../.github/workflows/merge-bot-prs.yml) is started by:
 
@@ -378,7 +406,8 @@ also runs on a dispatch from any branch but `main`, comparing it with `main`
   branch by dispatch. GitHub starts no `workflow_run` for a run that a `GITHUB_TOKEN` dispatch
   started, which is how every bot branch's CI is started, so the `workflow_run` trigger never
   sees these. A dispatch made with `GITHUB_TOKEN` does start a run. Whichever of the two finishes
-  second finds all four checks complete;
+  second finds all four checks complete. (A branch pushed with the App token has `pull_request`
+  runs instead, which `workflow_run` does follow, so the merge bot hears of them without this.)
 - **daily backstops:** the scheduled rebuild on `main`, pin bump and image lifecycle each dispatch
   it at their end;
 - **`workflow_run`**, when Build and Push or Security finishes on a pull request or on `main`
@@ -388,7 +417,9 @@ also runs on a dispatch from any branch but `main`, comparing it with `main`
 
 Dependabot PRs rely on the hourly schedule and the daily backstops: their own CI runs with a
 read-only token and cannot dispatch anything. For every open `dependabot/*` PR by
-Dependabot, and every `pin-bump/*` and `lifecycle/*` PR by `github-actions[bot]`, it merges
+Dependabot, and every `pin-bump/*` and `lifecycle/*` PR by `github-actions[bot]` or by the one
+App named in the repository variable `BOT_APP_SLUG` (login `<slug>[bot]`, account type `Bot`, and
+only on those two branch prefixes; an unset or malformed variable accepts no App), it merges
 (squash, leased to the head commit it checked) when:
 
 - every commit on the branch is the bot's own, by author and committer;
@@ -407,8 +438,9 @@ Dependabot, and every `pin-bump/*` and `lifecycle/*` PR by `github-actions[bot]`
   right before the merge.
 
 After merging it dispatches *Build and Push to GHCR* and *Security* on `main`, which rebuilds and
-publishes every image. It needs no ruleset, no *Allow auto-merge* setting, no PAT and no app. Its
-run summary has one row per PR: merged, waiting (and on what), red, stale, or left alone (and
+publishes every image. It needs no ruleset, no *Allow auto-merge* setting and no PAT, and it never
+holds the GitHub App: it merges with the workflow token and only reads the App's login from
+`BOT_APP_SLUG`. Its run summary has one row per PR: merged, waiting (and on what), red, stale, or left alone (and
 why). A red, stale or unreadable PR is a warning there; a merge or dispatch that failed turns the
 run red.
 
@@ -442,7 +474,9 @@ rewrite the same count and docs lines), and rebuilds it from scratch otherwise.
 
 **Runs are idempotent.** A pin-bump PR at an older version is rebuilt from `main` and updated in
 place. One already at the target version is not rebuilt, but if its required checks never
-reported on its head commit, the workflows whose checks are missing are dispatched again. That
+reported on its head commit, the workflows whose checks are missing are dispatched again (with the
+App: if it has no usable `pull_request` run, the branch is rebuilt and pushed instead, keeping
+its first-seen date). That
 holds for a branch that is merely behind `main` too, as long as `git merge-tree` says it merges
 cleanly and the merge gives exactly the tree a fresh run from `main` would. For a pin-bump branch
 that run is the bump itself, again, on `main` as it is now (a review unit already re-runs it; an
@@ -480,9 +514,83 @@ a read-only `preview` job instead, which prints what the branch's scripts would 
 has a `dry_run` input for the same purpose.
 
 **Settings the repository needs.** *Settings → Actions → General → Workflow permissions*: **Allow
-GitHub Actions to create and approve pull requests** (without it, no pin-bump PR can be opened),
-and *Settings → General → Pull Requests*: **Allow squash merging**. Nothing else, unless GitHub
-turns out to refuse workflow-file merges with the workflow token (above).
+GitHub Actions to create and approve pull requests** (without it, no pin-bump PR can be opened
+with the workflow token; it is also the fallback's), and *Settings → General → Pull Requests*:
+**Allow squash merging**. The GitHub App below is optional, and recommended. Nothing else, unless
+GitHub turns out to refuse workflow-file merges with the workflow token (above).
+
+### The GitHub App for bot branches
+
+With no App, a bot's PRs are made with `GITHUB_TOKEN`, which GitHub treats as a reason to hold their
+`pull_request` runs for a maintainer's approval, one click per head commit. The base branch policy
+then blocks the merge until someone clicks. An App's token has no such limit, so pin bump and image
+lifecycle use one when it is configured, and need no click. One-time setup, by a repository owner
+(about five minutes; GitHub renames settings pages now and then, so check
+[GitHub's guide](https://docs.github.com/en/apps/creating-github-apps) if a step differs):
+
+1. *Settings → Developer settings → GitHub Apps → New GitHub App* (on the account that owns the
+   repository). Any name; the **slug** GitHub derives from it (lowercase, hyphens) is the login
+   `<slug>[bot]`. Homepage URL: the repository. **Uncheck Webhook → Active** (no webhook).
+2. **Repository permissions**: *Contents* **Read and write**, *Pull requests* **Read and write**,
+   *Metadata* **Read-only** (mandatory, set automatically). Nothing else: not *Workflows*
+   (a bump must never change a workflow file), and not *Actions* or *Checks*, since the dispatch
+   and the check-run and workflow-run reads use the workflow's own token. *Where can this App be installed*:
+   **Only on this account**.
+3. *Create GitHub App*. On its page note the **Client ID** (preferred; the numeric **App ID** works as
+   well: the token action hands either to GitHub as the App's identity), and under *Private keys*
+   **Generate a private key**. A `.pem` file downloads.
+4. *Install App* → the account → **Only select repositories** → `greenblacked/github-base-images`
+   only, and keep it that way: the installation stays on this one repository. Do not add the App
+   to the bypass list of the `main` ruleset: it needs no bypass, and the required checks must apply
+   to its PRs like anyone's.
+5. In the repository, *Settings → Secrets and variables → Actions*:
+   - *Variables* → `BOT_APP_ID` = the Client ID (preferred; the App ID also works);
+   - *Variables* → `BOT_APP_SLUG` = the App's slug, without `[bot]`;
+   - *Secrets* → `BOT_APP_PRIVATE_KEY` = the whole `.pem` file, header and footer lines included.
+   Then delete the downloaded `.pem`.
+6. Run *Actions → Pin bump → Run workflow* on `main`, with `dry_run` ticked: its job log shows
+   *Create GitHub App token* and *Check BOT_APP_SLUG names this App* succeeding. Nothing is pushed.
+   If *Settings → Actions → General* restricts actions to an allow-list, add
+   `actions/create-github-app-token` to it **before merging**: otherwise the two jobs fail at
+   startup, even in the fallback mode.
+
+What it does, and how to check or undo it:
+
+- **Fallback.** If `BOT_APP_ID` or `BOT_APP_PRIVATE_KEY` is empty or unset, nothing here applies and
+  the workflows behave exactly as they did before the App. Delete either to switch back. If both
+  are set but the token cannot be minted (a wrong key, an App not installed on this repository), the
+  run fails at that step, writing nothing: it does not fall back silently.
+- **`BOT_APP_SLUG` must name that App.** The merge bot merges only PRs by the login it is told. The
+  jobs compare it with the slug the token action reports, and fail before pushing if they differ,
+  so a typo cannot open PRs nobody merges. The merge bot reads the same variable, so `BOT_APP_SLUG`
+  must name the one App that both jobs mint their token for.
+- **Existing PRs** opened by `github-actions[bot]` keep merging: the merge bot accepts both logins.
+  The next daily run re-pushes with the App's token every one whose head has no usable
+  `pull_request` run (one pushed with the workflow token has dispatched checks only, which the
+  ruleset does not count), and the new head's `pull_request` runs start by themselves. A PR's author
+  never changes; a branch that is rebuilt is simply pushed by the App from then on. A PR whose
+  `pull_request` runs a maintainer already approved and that are green is left as it is.
+- **Blast radius.** The token lives for the one job (it is revoked when the job ends, and
+  expires within an hour regardless), is limited to this repository, to contents and pull
+  requests write, and is passed to the script through the environment only. The private key is a
+  repository secret, readable by any workflow a writer can push to a branch: the two jobs run
+  from `main` only (a dispatch from another branch runs the read-only `preview` job, which has no
+  App), but that does not stop a new workflow file on a branch from reading it. Optional
+  hardening: store the key as an *environment* secret on an environment restricted to `main`
+  and name that environment in the two jobs. This is unverified with the jobs' job-level `env`
+  check (`BOT_APP_CONFIGURED` reads the secret there): try it with `dry_run` before relying on it.
+  Rotate the key by generating a new one on the App page and replacing the secret.
+- **Labels.** The App is not granted *Issues* write, so it cannot create a label. If the
+  `needs-review` or `lifecycle-superseded` label is deleted, recreate it by hand (*Issues →
+  Labels*); until then the run notes that it could not set it.
+- **Verify** after the first real run: the bump PRs' *Checks* tab shows `pull_request` runs of Build
+  and Push and Security, started by `<slug>[bot]`, with no *Approve and run* button, and
+  `Actions → Pin bump` shows no `workflow_dispatch` runs of them for that branch. Then check one
+  PR that was already open before the App, after the run that re-pushed it: its new head commit
+  is by the bot, keeps the same dates and the same changes on top of main, and shows `pull_request`
+  runs. If
+  a row says *App pushes appear to be held*, or a run *failed to start*, look at the App's
+  installation and the Actions settings before the next daily run.
 
 ```bash
 ./scripts/bump-pins.sh --unit kubectl          # bump one tool in your working tree
@@ -509,8 +617,9 @@ pin bump, and keeps the set of images in step with upstream's support lines
   entry in the summary, every day until the tag appears.
 - **Opens one pull request per action**, on `lifecycle/add-<image>`, `lifecycle/deprecate-<image>`
   or `lifecycle/retire-<image>`, the same way pin bump does: rebuilt from `main`, one commit by
-  `github-actions[bot]`, pushed leased to the SHA it saw, CI dispatched on the branch, healed on
-  the next run if a dispatch was lost, never pushed over a commit someone else made, and never
+  `github-actions[bot]`, pushed leased to the SHA it saw, CI started on the branch (by the push
+  itself with the [App token](#the-github-app-for-bot-branches), by a dispatch without it), healed
+  on the next run if CI never started, never pushed over a commit someone else made, and never
   reopened once a person closed it unmerged. The merge bot merges it when green, as above.
 - **Closes what is no longer due.** An open lifecycle PR whose change is not in today's plan (a
   retirement whose end of support moved into the future upstream, an add whose line was

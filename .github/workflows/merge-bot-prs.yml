@@ -11,8 +11,12 @@
 # it needs "Allow auto-merge", a setting no workflow can turn on. This reads the four checks itself, on the exact head
 # SHA, and merges with --match-head-commit, so it depends on neither.
 #
-# The token is the workflow's own GITHUB_TOKEN; no PAT, no app. Its catch: a
-# merge made with it starts no push workflow. So after merging, the script
+# The token is the workflow's own GITHUB_TOKEN; no PAT, and this workflow never
+# holds the GitHub App that pin-bump.yml and image-lifecycle.yml push with
+# (docs/adr/0008-self-updating.md, 2026-12-11 amendment): it only reads that
+# App's login from the repository variable BOT_APP_SLUG, to also accept the
+# PRs it opens. Its catch: a merge made with GITHUB_TOKEN starts no push
+# workflow. So after merging, the script
 # dispatches Build and Push to GHCR and Security on main, which is what
 # publishes the update (a dispatch on main is a full, publishing rebuild).
 # Security cancels an in-flight run on the same ref (cancel-in-progress), so
@@ -143,6 +147,10 @@ jobs:
       - name: Merge, refresh, publish
         env:
           GH_TOKEN: ${{ github.token }}
+          # The login of the GitHub App that opens pin-bump/* and lifecycle/*
+          # PRs, when one is configured: a name, not a credential. Empty:
+          # only github-actions[bot]'s PRs are taken, as before the App.
+          BOT_APP_SLUG: ${{ vars.BOT_APP_SLUG }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./scripts/merge-bot-prs.sh
