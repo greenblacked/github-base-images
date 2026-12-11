@@ -57,7 +57,7 @@
 #   GH_TOKEN           for gh, and git push via a credential helper (prs): the
 #                      workflow's own GITHUB_TOKEN, or a GitHub App installation
 #                      token (contents and pull requests write)
-#   GH_TOKEN_IS_APP=1  prs: GH_TOKEN is an App token, so what it pushes and opens
+#   GH_TOKEN_IS_APP=1  prs (only exactly "1"): GH_TOKEN is an App token, so what it pushes and opens
 #                      starts workflows by itself, so CI is never dispatched;
 #                      a head with no usable pull_request run is rebuilt and
 #                      pushed again. Empty (the fallback): GH_TOKEN is the
@@ -121,7 +121,8 @@ base=${BASE_BRANCH:-main}
 dry=${DRY_RUN:-}
 stub=${LIFECYCLE_GH_STUB:-}
 repo=${GITHUB_REPOSITORY:-}
-app=${GH_TOKEN_IS_APP:-}
+app=
+[ "${GH_TOKEN_IS_APP:-}" != 1 ] || app=1  # App mode only for exactly "1"
 
 # Every message is made one line that the runner cannot read as a workflow
 # command, whatever text it carries. Much of it comes from outside --
@@ -1021,7 +1022,7 @@ one_action() { # ACTION-JSON
   action=$(jq -r .action <<<"$a"); img=$(jq -r .image <<<"$a"); key=$(jq -r .key <<<"$a")
   branch="lifecycle/$action-$img"; slug=${branch//\//_}; wt="$work/wt-$action-$img"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_key="" closed_same note="" errors="" status=""
-  local result_action="" behind_clean="" merge_tree="" behind="" app_read_failed=""
+  local result_action="" behind_clean="" merge_tree="" behind="" app_read_failed="" app_held="" repush="" keep_day=""
 
   row() { # STATUS ACTION
     jq -nc --arg a "$action" --arg i "$img" --arg k "$key" --arg pr "$pr_url" --arg s "$1" --arg act "$2" --arg n "$note" \
@@ -1063,11 +1064,12 @@ one_action() { # ACTION-JSON
   if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ]; then
     if git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
       # Up to date. (In App mode a head with no usable pull_request run is
-      # rebuilt below instead.)
+      # rebuilt below instead, as of the day it was built: a pure CI re-push.)
       if ! needs_app_push "$remote_sha"; then
         heal "$remote_sha"
         return $?
       fi
+      repush=1
     else
       clean_merge_tree "$remote_sha"
       behind=1
@@ -1118,14 +1120,23 @@ one_action() { # ACTION-JSON
           return $?
         fi
         behind=""  # rebuilt for its CI, not for being behind
+        keep_day=1 # and as of the build day, so its dated fields do not move
       fi
     fi
+  elif [ -n "$repush" ]; then
+    # An up-to-date head re-pushed only for its CI: the tree the maintainer
+    # saw, so the rebuild is made as of the day the branch was built (a
+    # deprecation's announcement date, a retirement's date) and not today.
+    # Only when that rebuild is impossible does it fall back to today, below.
+    build_day=$(built_on "$remote_sha"); tried=$build_day
+    if rebuild "$build_day"; then built=$build_day; keep_day=1; fi
   fi
-  if [ "$built" != "$today" ]; then
+  if [ "$built" != "$today" ] && [ -z "$keep_day" ]; then
     # The comparison's rebuild was already made as of today and failed: do not run it again.
     if [ "$tried" = "$today" ] || ! rebuild "$today"; then note="${note}${behind:+behind $base; }$why"; row error "none"; return 1; fi
   fi
   note="${note}${behind:+rebuilt because the branch was behind $base. }"
+  [ -z "$keep_day" ] || [ "$built" = "$today" ] || note="${note}rebuilt as of $built, the day the branch was built, so its dates do not move. "
   # Neither token may push workflow files (GITHUB_TOKEN never can; the App is
   # not granted `workflows`), and nothing here should change them: stop rather
   # than push a branch that is refused or, worse, accepted.
@@ -1141,6 +1152,9 @@ one_action() { # ACTION-JSON
     GIT_COMMITTER_NAME="$BOT_NAME" GIT_COMMITTER_EMAIL="$BOT_EMAIL" \
     git -C "$wt" commit --quiet --file "$work/msg-$slug"
   pr_body "$a" "$wt" > "$body"
+  # App mode: the head this App push made, read back by the next run so that a
+  # head that still has no pull_request run is not pushed again (needs_app_push).
+  [ -z "$app" ] || printf '<!-- app-push: %s -->\n' "$(git -C "$wt" rev-parse HEAD)" >> "$body"
   if [ -n "$dry" ]; then
     git -C "$wt" show --stat --format='commit by %an <%ae>, committer %cn <%ce>%n%n%B' HEAD >&2
     sed 's/^/  | /' "$body" >&2
@@ -1180,39 +1194,60 @@ dispatch() { # WORKFLOW...
     else errors="${errors}gh workflow run $wf failed (exit $rc). "; fi
   done
 }
-# Workflows among CHECK_WORKFLOWS with no pull_request run on SHA that counts,
-# space-separated. Only a run of the pull_request event is ruleset-eligible: the
-# checks of a dispatched run do not satisfy the required checks, whatever the
-# check runs say. A run waiting for a maintainer's approval (action_required) or
-# cancelled has no result and would hold the merge, so it counts as missing;
-# any other state is a result or on its way to one. Fails when the runs cannot
-# be read.
+# Sets pr_missing to the workflows among CHECK_WORKFLOWS with no pull_request run
+# on SHA that counts, space-separated, and pr_startfail to those whose only
+# counting runs failed to start. Only a run of the pull_request event is
+# ruleset-eligible: the checks of a dispatched run do not satisfy the required
+# checks, whatever the check runs say. A run waiting for a maintainer's approval
+# (action_required), cancelled or stale has no result and would hold the merge,
+# so it counts as missing; any other state is a result or on its way to one. A
+# startup_failure is kept as present, so there is no daily re-push loop, but
+# it is reported (heal), since a pull_request run that never started needs a
+# maintainer. Returns 1 when the runs cannot be read.
 pr_ci_missing() { # SHA
-  local sha="$1" pair wf out rc=0 missing=""
+  local sha="$1" pair wf out rc=0 state
+  pr_missing=""; pr_startfail=""
   out=$(with_workflow_token gh_read "runs-$slug" api "repos/$repo/actions/runs?head_sha=$sha&event=pull_request&per_page=100") || rc=$?
-  if [ "$rc" -ne 0 ] || ! jq -e '.workflow_runs | type == "array"' <<<"$out" >/dev/null 2>&1; then return 1; fi
+  if [ "$rc" -ne 0 ] || ! jq -e '.workflow_runs | type == "array"' <<<"$out" >/dev/null 2>&1; then
+    log "could not read the pull_request runs on $sha (exit $rc)"
+    return 1
+  fi
   for pair in "${CHECK_WORKFLOWS[@]}"; do
     wf=${pair#*|}
-    case " $missing " in *" $wf "*) continue ;; esac
+    case " $pr_missing $pr_startfail " in *" $wf "*) continue ;; esac
     # A run's path can carry an @ref suffix.
-    jq -e --arg wf "$wf" 'any(.workflow_runs[]; .event == "pull_request"
+    state=$(jq -r --arg wf "$wf" '[.workflow_runs[] | select(.event == "pull_request"
         and ((.path // "") | split("@")[0] | split("/") | last) == $wf
-        and .conclusion != "cancelled" and .conclusion != "action_required" and .status != "action_required")' \
-      <<<"$out" >/dev/null || missing="$missing $wf"
+        and .conclusion != "cancelled" and .conclusion != "action_required" and .conclusion != "stale"
+        and .status != "action_required")] as $r
+      | if ($r | length) == 0 then "missing"
+        elif all($r[]; .conclusion == "startup_failure") then "startfail" else "ok" end' <<<"$out") || state=missing
+    case "$state" in
+      ok) ;;
+      startfail) pr_startfail="$pr_startfail $wf" ;;
+      *) pr_missing="$pr_missing $wf" ;;
+    esac
   done
-  printf '%s' "${missing# }"
+  pr_missing=${pr_missing# }; pr_startfail=${pr_startfail# }
 }
 # App mode only: 0 when the head SHA has no pull_request run that counts, so the
 # branch is rebuilt and pushed with the App token, which starts them, instead of
-# healed by a dispatch the ruleset would not count. 1 otherwise, also when the
-# runs cannot be read, which heal then reports as an error (app_read_failed).
+# healed by a dispatch the ruleset would not count. 1 otherwise: when the runs
+# cannot be read, which heal then reports as an error (app_read_failed), and
+# when that very head was already pushed with the App token (the app-push marker
+# in the PR body) and still has none, which heal reports as an error too
+# (app_held): pushing it again would only repeat it every day.
 needs_app_push() { # HEAD_SHA
   [ -n "$app" ] || return 1
-  local sha="$1" missing rc=0
-  missing=$(pr_ci_missing "$sha") || rc=$?
+  local sha="$1" rc=0
+  pr_ci_missing "$sha" || rc=$?
   if [ "$rc" -ne 0 ]; then app_read_failed=1; return 1; fi
-  [ -n "$missing" ] || return 1
-  note="${note}rebuilt and pushed with the App token: ${sha:0:12} has no pull_request run that counts for ${missing// /, } (a dispatched run does not satisfy the required checks). "
+  [ -n "$pr_missing" ] || return 1
+  if jq -e --arg m "<!-- app-push: $sha -->" '(.body // "") | contains($m)' <<<"$open_json" >/dev/null 2>&1; then
+    app_held=$pr_missing
+    return 1
+  fi
+  note="${note}rebuilt and pushed with the App token: ${sha:0:12} has no pull_request run that counts for ${pr_missing// /, } (a dispatched run does not satisfy the required checks). "
   return 0
 }
 ci_missing() { # SHA
@@ -1263,8 +1298,15 @@ heal() { # HEAD_SHA
     # there, or they could not be read. Nothing is dispatched in App mode.
     if [ -n "$app_read_failed" ]; then
       errors="${errors}could not read the pull_request runs on ${sha:0:12}, so CI was not confirmed. "
+    elif [ -n "$app_held" ]; then
+      errors="${errors}App pushes appear to be held: ${sha:0:12} was already pushed with the App token and still has no pull_request run that counts for ${app_held// /, }, so it is not pushed again; a maintainer should check the App setup (docs/pipeline.md, The GitHub App for bot branches). "
     else
       result_action="$result_action; pull_request checks present on ${sha:0:12}"
+      if [ -n "${pr_startfail:-}" ]; then
+        result_action="$result_action, but the pull_request run of ${pr_startfail// /, } failed to start"
+        note="${note}the pull_request run of ${pr_startfail// /, } on ${sha:0:12} failed to start (startup_failure); a maintainer should look, it is not re-pushed. "
+        warn "#$pr_num: the pull_request run of ${pr_startfail// /, } on ${sha:0:12} failed to start (startup_failure)"
+      fi
     fi
     finish unchanged
     return

@@ -82,7 +82,7 @@
 #                     token is never written to .git/config or the command line.
 #                     The workflow's own GITHUB_TOKEN, or a GitHub App
 #                     installation token (contents and pull requests write)
-#   GH_TOKEN_IS_APP=1 GH_TOKEN is an App installation token: what it pushes and
+#   GH_TOKEN_IS_APP=1 (only exactly "1") GH_TOKEN is an App installation token: what it pushes and
 #                     opens starts workflows by itself, so CI is never
 #                     dispatched; a head with no usable pull_request run is
 #                     re-pushed instead. Empty (the fallback): GH_TOKEN is the
@@ -127,7 +127,8 @@ readonly CHECK_WORKFLOWS=("CI result|build-and-push.yml" "Repository secret scan
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 base=${BASE_BRANCH:-main}
 dry=${DRY_RUN:-}
-app=${GH_TOKEN_IS_APP:-}
+app=
+[ "${GH_TOKEN_IS_APP:-}" != 1 ] || app=1  # App mode only for exactly "1"
 stub=${PIN_BUMP_GH_STUB:-}
 repo=${GITHUB_REPOSITORY:-}
 today=${PIN_BUMP_TODAY:-$(date -u +%Y-%m-%d)}
@@ -206,7 +207,7 @@ one_unit() {
   local branch="pin-bump/$unit" wt="$work/wt-$unit"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_to="" prev_class="" closed_same marker
   local prev_seen="" prev_fp="" seen="" fp="" heal_if_same="" behind_clean="" merge_tree=""
-  local action="" class="" new="" note="" errors="" app_read_failed=""
+  local action="" class="" new="" note="" errors="" app_read_failed="" app_held=""
 
   row() { # STATUS ACTION -- one result line for the summary
     jq -nc --arg unit "$unit" --arg old "$old" --arg new "${new:-$to}" --arg class "$class" \
@@ -469,6 +470,9 @@ one_unit() {
     echo "that merge commit leaves this PR to you (docs/pipeline.md, *Automatic updates*, says how to hand it back)."
     echo
     [ -n "${RUN_URL:-}" ] && { echo "Run: $RUN_URL"; echo; }
+    # App mode: the head this App push made, read back by the next run so that
+    # a head that still has no pull_request run is not pushed again.
+    [ -z "$app" ] || echo "<!-- app-push: $(git -C "$wt" rev-parse HEAD) -->"
     # Read back by the next run: the version this PR targets, and its class,
     # which the heal path needs without re-running the bump; and the
     # first-seen date and values digest, which keep the clock across
@@ -586,16 +590,21 @@ ci_missing() { # SHA
   printf '%s' "${missing# }"
 }
 
-# Workflows among CHECK_WORKFLOWS with no pull_request run on SHA that counts,
-# space-separated. Only a run of the pull_request event is ruleset-eligible: the
-# checks of a dispatched run do not satisfy the required checks (docs/security.md),
-# whatever the check runs say. A run waiting for a maintainer's approval
-# (action_required) and a cancelled one have no result and would hold the merge,
-# so they count as missing, like a workflow with no run at all. Any other state
-# (queued, running, red, green) is a result or on its way to one. Fails when the
-# runs cannot be read, so an API error never reads as "all present".
+# Sets pr_missing to the workflows among CHECK_WORKFLOWS with no pull_request run
+# on SHA that counts, space-separated, and pr_startfail to those whose only
+# counting runs failed to start. Only a run of the pull_request event is
+# ruleset-eligible: the checks of a dispatched run do not satisfy the required
+# checks (docs/security.md), whatever the check runs say. A run waiting for a
+# maintainer's approval (action_required), a cancelled one and a stale one have
+# no result and would hold the merge, so they count as missing, like a workflow
+# with no run at all. Any other state (queued, running, red, green, skipped) is
+# a result or on its way to one. A startup_failure is kept as present, so there
+# is no daily re-push loop, but it is reported (heal), since a pull_request run
+# that never started needs a maintainer. Returns 1 when the runs cannot be read,
+# so an API error never reads as "all present".
 pr_ci_missing() { # SHA
-  local sha="$1" pair wf out rc=0 missing=""
+  local sha="$1" pair wf out rc=0 state
+  pr_missing=""; pr_startfail=""
   out=$(with_workflow_token gh_read "runs-$unit" api \
     "repos/$repo/actions/runs?head_sha=$sha&event=pull_request&per_page=100") || rc=$?
   if [ "$rc" -ne 0 ] || ! jq -e '.workflow_runs | type == "array"' <<<"$out" >/dev/null 2>&1; then
@@ -604,29 +613,43 @@ pr_ci_missing() { # SHA
   fi
   for pair in "${CHECK_WORKFLOWS[@]}"; do
     wf=${pair#*|}
-    case " $missing " in *" $wf "*) continue ;; esac
+    case " $pr_missing $pr_startfail " in *" $wf "*) continue ;; esac
     # The event is filtered again here, so a stub may answer every query with
     # the commit's full list. A run's path can carry an @ref suffix.
-    jq -e --arg wf "$wf" 'any(.workflow_runs[]; .event == "pull_request"
+    state=$(jq -r --arg wf "$wf" '[.workflow_runs[] | select(.event == "pull_request"
         and ((.path // "") | split("@")[0] | split("/") | last) == $wf
-        and .conclusion != "cancelled" and .conclusion != "action_required" and .status != "action_required")' \
-      <<<"$out" >/dev/null || missing="$missing $wf"
+        and .conclusion != "cancelled" and .conclusion != "action_required" and .conclusion != "stale"
+        and .status != "action_required")] as $r
+      | if ($r | length) == 0 then "missing"
+        elif all($r[]; .conclusion == "startup_failure") then "startfail" else "ok" end' <<<"$out") || state=missing
+    case "$state" in
+      ok) ;;
+      startfail) pr_startfail="$pr_startfail $wf" ;;
+      *) pr_missing="$pr_missing $wf" ;;
+    esac
   done
-  printf '%s' "${missing# }"
+  pr_missing=${pr_missing# }; pr_startfail=${pr_startfail# }
 }
 
 # App mode only: 0 when the head SHA has no pull_request run that counts (see
 # pr_ci_missing), so the branch is to be rebuilt and pushed with the App token,
 # which starts them, instead of kept and healed by a dispatch that the ruleset
-# would not count. 1 otherwise, also when the runs cannot be read, which heal
-# then reports as the unit's error (app_read_failed).
+# would not count. 1 otherwise: when the runs cannot be read, which heal then
+# reports as the unit's error (app_read_failed), and when that very head was
+# already pushed with the App token (the app-push marker in the PR body) and
+# still has none, which heal reports as an error too (app_held): pushing it
+# again would only repeat it every day.
 needs_app_push() { # HEAD_SHA
   [ -n "$app" ] || return 1
-  local sha="$1" missing rc=0
-  missing=$(pr_ci_missing "$sha") || rc=$?
+  local sha="$1" rc=0
+  pr_ci_missing "$sha" || rc=$?
   if [ "$rc" -ne 0 ]; then app_read_failed=1; return 1; fi
-  [ -n "$missing" ] || return 1
-  note="${note}rebuilt and pushed with the App token: ${sha:0:12} has no pull_request run that counts for ${missing// /, } (a dispatched run does not satisfy the required checks). "
+  [ -n "$pr_missing" ] || return 1
+  if jq -e --arg m "<!-- app-push: $sha -->" '(.body // "") | contains($m)' <<<"$open_json" >/dev/null 2>&1; then
+    app_held=$pr_missing
+    return 1
+  fi
+  note="${note}rebuilt and pushed with the App token: ${sha:0:12} has no pull_request run that counts for ${pr_missing// /, } (a dispatched run does not satisfy the required checks). "
   return 0
 }
 
@@ -670,8 +693,14 @@ heal() { # HEAD_SHA
     # there, or they could not be read. Nothing is dispatched in App mode.
     if [ -n "$app_read_failed" ]; then
       errors="${errors}could not read the pull_request runs on ${sha:0:12}, so CI was not confirmed. "
+    elif [ -n "$app_held" ]; then
+      errors="${errors}App pushes appear to be held: ${sha:0:12} was already pushed with the App token and still has no pull_request run that counts for ${app_held// /, }, so it is not pushed again; a maintainer should check the App setup (docs/pipeline.md, The GitHub App for bot branches). "
     else
       action="$action; pull_request checks present on ${sha:0:12}"
+      if [ -n "${pr_startfail:-}" ]; then
+        action="$action, but the pull_request run of ${pr_startfail// /, } failed to start"
+        note="${note}the pull_request run of ${pr_startfail// /, } on ${sha:0:12} failed to start (startup_failure); a maintainer should look, it is not re-pushed. "
+      fi
     fi
     finish unchanged
     return
@@ -814,6 +843,9 @@ cat "$work/summary.md"
 # visible on the run page and not only in the summary.
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
   jq -r 'select(.status != "error" and (.note | test("could not (set|remove) the"))) | "::warning::\(.unit): \(.note)"' "$RESULTS"
+  # A pull_request run that failed to start is left alone (it is not re-pushed
+  # every day), so a maintainer is told here.
+  jq -r 'select(.status != "error" and (.note | test("failed to start \\(startup_failure\\)"))) | "::warning::\(.unit): \(.note)"' "$RESULTS"
   # A release date that could not be read holds the bump back (the cooldown
   # fails closed), every day until it can be: say so, so a broken lookup does
   # not freeze a pin unnoticed.

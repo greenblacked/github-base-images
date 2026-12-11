@@ -975,6 +975,7 @@ echo '{"message":"Server Error"}' > "$stub/runs-${BR//\//_}.json"; echo 1 > "$st
 : > "$log"; app_env; run_prs; app_off
 rm -f "$stub/runs-${BR//\//_}.exit"
 check "unreadable pull_request runs: exit 1, an error row" [ "$rc:$(rrow "$PY_IMG" status)" = "1:error" ]
+check "  and the log says which read failed, as the pin bump's does" grep -qF "could not read the pull_request runs on $sha (exit 1)" "$out"
 check "  nothing pushed, edited or dispatched" bash -c "[ '$(head_of "$BR")' = '$sha' ] && [ ! -s '$log' ]"
 # Behind main with a clean merge that equals a rebuild: kept in the fallback
 # (prs 4a), but in App mode still rebuilt when its head has no usable run.
@@ -991,6 +992,87 @@ check "  without any: rebuilt onto main, pushed with the App token" \
 check "  and not described as rebuilt for being behind" bash -c "! jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -q 'rebuilt because the branch was behind'"
 check "  nothing dispatched" not_logged '^workflow run'
 
+echo "prs 16a: App token -> a head re-pushed only for its CI is rebuilt as of the day it was built, so dated fields do not move"
+fixtures r16a; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day 30)\""; scenario r16a
+run_prs
+DB="lifecycle/deprecate-$OLD_NODE"
+check "deprecate branch: exit 0, ok" [ "$rc:$(rrow "$OLD_NODE" status)" = "0:ok" ]
+pr_stub "$DB" 520 OPEN "$(day 30)" deprecate "$OLD_NODE"
+printf '%s' "$RUNS_DISPATCHED" > "$stub/runs-${DB//\//_}.json"
+TODAY0=$TODAY; TODAY=$(day 1)
+nsha=$(head_of "$DB"); ntree=$(git -C "$origin" rev-parse "$nsha^{tree}"); : > "$log"; rm -f "$log.tok"
+app_env; run_prs; app_off
+check "next day, no usable pull_request run: exit 0, rebuilt and pushed with the App token" \
+  bash -c "[ '$rc:$(rrow "$OLD_NODE" status)' = '0:ok' ] && [ '$(head_of "$DB")' != '$nsha' ] && [ '$(tok_of 'pr edit')' = app-secret ]"
+check "  the same tree as the head the maintainer saw: a pure CI re-push" [ "$(git -C "$origin" rev-parse "$DB^{tree}")" = "$ntree" ]
+check "  the announcement date is still the day it was built" bash -c "git -C '$origin' show '$DB:.github/lifecycle.json' | jq -e --arg i '$OLD_NODE' --arg d '$TODAY0' 'any(.[]; .image == \$i and .announced == \$d)'"
+check "  the note says so" bash -c "jq -r 'select(.image == \"$OLD_NODE\") | .note' '$res' | grep -qF 'rebuilt as of $TODAY0, the day the branch was built'"
+check "  nothing dispatched" not_logged '^workflow run'
+TODAY=$TODAY0
+
+echo "prs 16b: pull_request run states: stale is missing, startup_failure and skipped are present, another workflow's run does not count"
+fixtures r16c; py_ga; scenario r16c
+run_prs
+pr_stub "$BR" 530 OPEN "python:$PY-slim-trixie" add "$PY_IMG"
+runs_as() { jq "$1" <<<"$RUNS_PR" > "$stub/runs-${BR//\//_}.json"; } # JQ-FILTER -- RUNS_PR changed by it
+sha=$(head_of "$BR"); runs_as '.workflow_runs |= map(.status = "completed" | .conclusion = "stale")'
+: > "$log"; app_env; run_prs; app_off
+check "stale runs: rebuilt, and the note names both workflows" \
+  bash -c "[ '$(head_of "$BR")' != '$sha' ] && jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'that counts for build-and-push.yml, security.yml'"
+sha=$(head_of "$BR"); runs_as '.workflow_runs |= map(.status = "completed" | .conclusion = "skipped")'
+: > "$log"; app_env; run_prs; app_off
+check "skipped runs are present: unchanged, nothing written" bash -c "[ '$rc:$(rrow "$PY_IMG" status)' = '0:unchanged' ] && [ '$(head_of "$BR")' = '$sha' ] && [ ! -s '$log' ]"
+check "  and nothing is said about a failure to start" bash -c "! jq -r 'select(.image == \"$PY_IMG\") | .did + .note' '$res' | grep -q 'failed to start'"
+runs_as '.workflow_runs |= map(.status = "completed" | .conclusion = "startup_failure")'
+: > "$log"; app_env; run_prs; app_off
+check "startup_failure is present: unchanged, exit 0, not re-pushed" bash -c "[ '$rc:$(rrow "$PY_IMG" status)' = '0:unchanged' ] && [ '$(head_of "$BR")' = '$sha' ] && [ ! -s '$log' ]"
+check "  but the row says the pull_request run failed to start" \
+  bash -c "jq -r 'select(.image == \"$PY_IMG\") | .did' '$res' | grep -qF 'the pull_request run of build-and-push.yml, security.yml failed to start'"
+check "  and so does the note" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF '(startup_failure); a maintainer should look'"
+check "  and the run has a warning for it" grep -qF "failed to start (startup_failure)" "$out"
+# One workflow's run did start and the other did not: the second is the one that counts as present-but-failed.
+runs_as '.workflow_runs |= map(if (.path | startswith(".github/workflows/security.yml")) then .status = "completed" | .conclusion = "startup_failure" else . end)'
+: > "$log"; app_env; run_prs; app_off
+check "one workflow failed to start, the other ran: only the first is named" \
+  bash -c "[ '$(head_of "$BR")' = '$sha' ] && jq -r 'select(.image == \"$PY_IMG\") | .did' '$res' | grep -qF 'the pull_request run of security.yml failed to start'"
+# A pull_request run of some other workflow does not stand in for them.
+runs_as '.workflow_runs |= map(.path = ".github/workflows/build-image.yml")'
+: > "$log"; app_env; run_prs; app_off
+check "runs of another workflow only: rebuilt, and the note names both" \
+  bash -c "[ '$(head_of "$BR")' != '$sha' ] && jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'that counts for build-and-push.yml, security.yml'"
+sha=$(head_of "$BR")
+runs_as '.workflow_runs |= map(if (.path | startswith(".github/workflows/build-and-push.yml")) then .path = ".github/workflows/build-image.yml" else . end)'
+: > "$log"; app_env; run_prs; app_off
+check "a run of another workflow in place of Build and Push: rebuilt, and only that one is named" \
+  bash -c "[ '$(head_of "$BR")' != '$sha' ] && jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'that counts for build-and-push.yml (a dispatched'"
+
+echo "prs 16c: App token -> a head already pushed with the App that still has no usable run is not pushed again"
+fixtures r16d; py_ga; scenario r16d
+app_env; run_prs; app_off
+sha=$(head_of "$BR")
+check "the App push is recorded in the PR body against its head commit" grep -qxF "<!-- app-push: $sha -->" "$log.body"
+# The PR's body as the App's run wrote it, with the marker for MARKED-SHA.
+marked_pr() { # MARKED-SHA
+  pr_stub "$BR" 540 OPEN "python:$PY-slim-trixie" add "$PY_IMG"
+  jq --arg m "<!-- app-push: $1 -->" '.[0].body += "\n" + $m' "$stub/pr-${BR//\//_}.json" > "$stub/x.json" && mv "$stub/x.json" "$stub/pr-${BR//\//_}.json"
+}
+marked_pr "$sha"
+printf '%s' "$RUNS_DISPATCHED" > "$stub/runs-${BR//\//_}.json"
+: > "$log"; app_env; run_prs; app_off
+check "no usable run on the head the App pushed: exit 1, an error row" [ "$rc:$(rrow "$PY_IMG" status)" = "1:error" ]
+check "  the row says App pushes appear to be held, and who should look" \
+  bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'App pushes appear to be held: ${sha:0:12} was already pushed with the App token and still has no pull_request run that counts for build-and-push.yml, security.yml, so it is not pushed again; a maintainer should check the App setup'"
+check "  nothing pushed, edited or dispatched" bash -c "[ '$(head_of "$BR")' = '$sha' ] && [ ! -s '$log' ]"
+# The marker is for that head only: a head the App did not push is still re-pushed.
+marked_pr 0000000000000000000000000000000000000000
+: > "$log"; app_env; run_prs; app_off
+check "a marker for another head does not stop the re-push" [ "$rc:$(rrow "$PY_IMG" status):$([ "$(head_of "$BR")" != "$sha" ] && echo new)" = "0:ok:new" ]
+# Once its runs exist, the same marked head is healthy.
+sha=$(head_of "$BR"); marked_pr "$sha"
+printf '%s' "$RUNS_PR" > "$stub/runs-${BR//\//_}.json"
+: > "$log"; app_env; run_prs; app_off
+check "the marked head with its runs present: unchanged, exit 0, nothing written" bash -c "[ '$rc:$(rrow "$PY_IMG" status)' = '0:unchanged' ] && [ ! -s '$log' ]"
+
 echo "prs 17: no App -> dispatched after the push as before, with the workflow token when one is given"
 fixtures r17; py_ga; scenario r17
 export GH_TOKEN=gha-secret GH_WORKFLOW_TOKEN=wf-secret
@@ -1001,6 +1083,15 @@ check "  the row says so" [ "$(rrow "$PY_IMG" did)" = "opened, build-and-push.ym
 check "  dispatched with the workflow token" [ "$(tok_of 'workflow run')" = wf-secret ]
 check "  and the PR created with GH_TOKEN" [ "$(tok_of 'pr create')" = gha-secret ]
 check "the body says CI was dispatched" grep -q 'CI was started by dispatching' "$log.body"
+
+echo "prs 17a: GH_TOKEN_IS_APP is App mode only when it is exactly 1"
+for v in true yes 0 ' 1'; do
+  fixtures r17a; py_ga; scenario r17a
+  GH_TOKEN=gha-secret GH_WORKFLOW_TOKEN=wf-secret GH_TOKEN_IS_APP="$v" run_prs
+  check "GH_TOKEN_IS_APP='$v': the fallback, dispatched after the push" \
+    bash -c "[ '$rc' = 0 ] && [ \"\$(grep -c '^workflow run' '$log')\" -eq 2 ] && [ '$(rrow "$PY_IMG" did)' = 'opened, build-and-push.yml dispatched, security.yml dispatched' ]"
+  check "  and no app-push marker in the body" bash -c "! grep -q 'app-push' '$log.body'"
+done
 
 echo "prs 18: App token, dry run -> no token printed, no dispatch"
 fixtures r18; py_ga; scenario r18

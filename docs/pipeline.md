@@ -388,8 +388,12 @@ The heal below depends on the mode too, because a dispatched run does not satisf
 ruleset's required checks ([Security](security.md#required-checks)). Without the App, it dispatches
 CI for a head commit whose required checks never reported (a lost dispatch, say). With the App it
 never dispatches: a head with no `pull_request` run of Build and Push or of Security that is
-neither cancelled nor *action required* is rebuilt and pushed with the App token, which starts
-them. That includes a PR that was already open when the App was adopted, pushed with the workflow
+neither cancelled, stale nor *action required* is rebuilt and pushed with the App token, which
+starts them. An up-to-date head is rebuilt as of the day it was built, so a re-push changes no
+dated field (a deprecation's announcement date, a retirement's date). A run that failed to start
+(`startup_failure`) counts as present, so it is not re-pushed every day, but the row says so. A head
+that was already pushed with the App token (recorded in the PR body) and still has no usable run is not
+pushed again: the row is an error saying App pushes appear to be held. That includes a PR that was already open when the App was adopted, pushed with the workflow
 token, whose dispatched checks are green but whose `pull_request` runs are held or missing. The
 reads and the dispatch use the workflow's own token: the App is given neither `actions` nor
 `checks`.
@@ -531,18 +535,23 @@ lifecycle use one when it is configured, and need no click. One-time setup, by a
    (a bump must never change a workflow file), and not *Actions* or *Checks*, since the dispatch
    and the check-run and workflow-run reads use the workflow's own token. *Where can this App be installed*:
    **Only on this account**.
-3. *Create GitHub App*. On its page note the **Client ID** (the numeric **App ID** works as well:
-   the token action hands either to GitHub as the App's identity), and under *Private keys*
+3. *Create GitHub App*. On its page note the **Client ID** (preferred; the numeric **App ID** works as
+   well: the token action hands either to GitHub as the App's identity), and under *Private keys*
    **Generate a private key**. A `.pem` file downloads.
 4. *Install App* → the account → **Only select repositories** → `greenblacked/github-base-images`
-   only.
+   only, and keep it that way: the installation stays on this one repository. Do not add the App
+   to the bypass list of the `main` ruleset: it needs no bypass, and the required checks must apply
+   to its PRs like anyone's.
 5. In the repository, *Settings → Secrets and variables → Actions*:
-   - *Variables* → `BOT_APP_ID` = the Client ID (or App ID);
+   - *Variables* → `BOT_APP_ID` = the Client ID (preferred; the App ID also works);
    - *Variables* → `BOT_APP_SLUG` = the App's slug, without `[bot]`;
    - *Secrets* → `BOT_APP_PRIVATE_KEY` = the whole `.pem` file, header and footer lines included.
    Then delete the downloaded `.pem`.
 6. Run *Actions → Pin bump → Run workflow* on `main`, with `dry_run` ticked: its job log shows
    *Create GitHub App token* and *Check BOT_APP_SLUG names this App* succeeding. Nothing is pushed.
+   If *Settings → Actions → General* restricts actions to an allow-list, add
+   `actions/create-github-app-token` to it **before merging**: otherwise the two jobs fail at
+   startup, even in the fallback mode.
 
 What it does, and how to check or undo it:
 
@@ -552,7 +561,8 @@ What it does, and how to check or undo it:
   run fails at that step, writing nothing: it does not fall back silently.
 - **`BOT_APP_SLUG` must name that App.** The merge bot merges only PRs by the login it is told. The
   jobs compare it with the slug the token action reports, and fail before pushing if they differ,
-  so a typo cannot open PRs nobody merges.
+  so a typo cannot open PRs nobody merges. The merge bot reads the same variable, so `BOT_APP_SLUG`
+  must name the one App that both jobs mint their token for.
 - **Existing PRs** opened by `github-actions[bot]` keep merging: the merge bot accepts both logins.
   The next daily run re-pushes with the App's token every one whose head has no usable
   `pull_request` run (one pushed with the workflow token has dispatched checks only, which the
@@ -561,13 +571,24 @@ What it does, and how to check or undo it:
   `pull_request` runs a maintainer already approved and that are green is left as it is.
 - **Blast radius.** The token lives for the one job (it is revoked when the job ends, and
   expires within an hour regardless), is limited to this repository, to contents and pull
-  requests write, and is passed to the script through the environment only. The private key sits
-  in a repository secret that only these two jobs read, and they run from `main` only (a dispatch
-  from another branch runs the read-only `preview` job, which has no App). Rotate it by generating
-  a new key on the App page and replacing the secret.
+  requests write, and is passed to the script through the environment only. The private key is a
+  repository secret, readable by any workflow a writer can push to a branch: the two jobs run
+  from `main` only (a dispatch from another branch runs the read-only `preview` job, which has no
+  App), but that does not stop a new workflow file on a branch from reading it. Optional
+  hardening: store the key as an *environment* secret on an environment restricted to `main`
+  and name that environment in the two jobs. This is unverified with the jobs' job-level `env`
+  check (`BOT_APP_CONFIGURED` reads the secret there): try it with `dry_run` before relying on it.
+  Rotate the key by generating a new one on the App page and replacing the secret.
+- **Labels.** The App is not granted *Issues* write, so it cannot create a label. If the
+  `needs-review` or `lifecycle-superseded` label is deleted, recreate it by hand (*Issues →
+  Labels*); until then the run notes that it could not set it.
 - **Verify** after the first real run: the bump PRs' *Checks* tab shows `pull_request` runs of Build
   and Push and Security, started by `<slug>[bot]`, with no *Approve and run* button, and
-  `Actions → Pin bump` shows no `workflow_dispatch` runs of them for that branch.
+  `Actions → Pin bump` shows no `workflow_dispatch` runs of them for that branch. Then check one
+  PR that was already open before the App, after the run that re-pushed it: its new head commit
+  is by the bot, has the same tree and dates as before, and shows the same `pull_request` runs. If
+  a row says *App pushes appear to be held*, or a run *failed to start*, look at the App's
+  installation and the Actions settings before the next daily run.
 
 ```bash
 ./scripts/bump-pins.sh --unit kubectl          # bump one tool in your working tree
