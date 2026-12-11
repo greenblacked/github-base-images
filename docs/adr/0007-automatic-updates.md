@@ -8,7 +8,7 @@ changes. How bumps are made, classified and checksummed below still holds. The t
 the branches, and so how their CI starts, changed in the
 [2026-12-11 amendment to 0008](0008-self-updating.md#amendment-2026-12-11-the-update-branches-are-pushed-with-a-github-app-token):
 with a GitHub App configured, the push starts CI itself and the dispatch described below is the
-fallback (and the heal); the "no PAT and no GitHub App" below was true until then.
+fallback (with its heal; the App's heal pushes again instead); the "no PAT and no GitHub App" below was true until then.
 
 ## Decision
 

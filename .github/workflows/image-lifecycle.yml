@@ -76,7 +76,7 @@ jobs:
     permissions:
       contents: write       # push the lifecycle/* branches (GITHUB_TOKEN fallback)
       pull-requests: write  # open and edit the PRs (GITHUB_TOKEN fallback)
-      actions: write        # `gh workflow run` on a lifecycle branch: the fallback, and the heal
+      actions: write        # `gh workflow run` on a lifecycle branch (the fallback and its heal); reads the pull_request runs of a head (App mode)
       checks: read          # whether CI ever reported on an existing lifecycle PR
     env:
       # Whether the App is configured. Decided here, because a step's `if`

@@ -9,7 +9,7 @@
 #   3. one commit by github-actions[bot], pushed, and one PR opened or updated;
 #   4. CI started on the branch. With a GitHub App token (GH_TOKEN_IS_APP=1,
 #      below) the push and the PR start the pull_request workflows by
-#      themselves, like anyone's, and nothing is dispatched. With the workflow
+#      themselves, like anyone's, and nothing is ever dispatched. With the workflow
 #      token (the fallback, when no App is configured) pushes trigger no
 #      workflow, but a workflow_dispatch does, so CI is dispatched, and its
 #      check runs land on the branch head, which is what the required checks
@@ -50,11 +50,16 @@
 #
 # Idempotent. A branch carrying a commit this workflow did not make -- by
 # author or by committer -- is never touched: a human is working on it. An
-# open PR already targeting the same version is not rebuilt, but it is healed:
-# CI is dispatched again if its required checks never reported on the branch
-# head, in either token mode (nothing was pushed in this run, so a missing
-# check means nothing started: a head pushed with the workflow token before the
-# App existed, or a dispatch that failed). So is a branch that fell behind the base and merges cleanly, but only
+# open PR already targeting the same version is not rebuilt, but it is healed.
+# Without the App, CI is dispatched again if its required checks never reported
+# on the branch head (nothing was pushed in this run, so a missing check means
+# a dispatch that failed). With the App nothing is dispatched, because a
+# dispatched run does not satisfy the branch ruleset's required checks
+# (docs/security.md): a head that has no pull_request run of each required
+# workflow that is neither cancelled nor waiting for approval -- one pushed
+# with the workflow token before the App existed, or one whose run was
+# cancelled or never started -- is rebuilt and pushed with the App token
+# instead, which starts them. The first-seen date carries over. So is a branch that fell behind the base and merges cleanly, but only
 # when the bump, run again on the base as it is now, gives exactly the tree
 # that merge gives: a new head commit would void the maintainer's approval of
 # the bot's workflow runs, but a clean textual merge is not enough -- a shared
@@ -78,21 +83,23 @@
 #                     The workflow's own GITHUB_TOKEN, or a GitHub App
 #                     installation token (contents and pull requests write)
 #   GH_TOKEN_IS_APP=1 GH_TOKEN is an App installation token: what it pushes and
-#                     opens starts workflows by itself, so CI is not dispatched
-#                     after a push, only to heal a head with no checks. Empty
-#                     (the fallback): GH_TOKEN is the workflow token, pushes
-#                     start nothing, and CI is dispatched after every push
-#   GH_WORKFLOW_TOKEN the workflow's own GITHUB_TOKEN, for the two calls an App
+#                     opens starts workflows by itself, so CI is never
+#                     dispatched; a head with no usable pull_request run is
+#                     re-pushed instead. Empty (the fallback): GH_TOKEN is the
+#                     workflow token, pushes start nothing, and CI is
+#                     dispatched after every push and by the heal
+#   GH_WORKFLOW_TOKEN the workflow's own GITHUB_TOKEN, for the calls an App
 #                     token is not given the permission for: `gh workflow run`
-#                     (actions: write) and the check-run reads (checks: read).
-#                     Default: GH_TOKEN
+#                     (actions: write), and the check-run and workflow-run
+#                     reads (checks: read, actions: read). Default: GH_TOKEN
 #   BASE_BRANCH       default main
 #   RUN_URL           linked from each PR body
 #   DRY_RUN=1         run the local steps (worktree, bump, commit) and print --
 #                     instead of running -- every command that would push,
 #                     write to GitHub, or dispatch a workflow
 #   PIN_BUMP_GH_STUB  directory of canned answers for the read-only gh queries
-#                     (pr-<unit>.json, checks-<unit>.json, labels.json), for
+#                     (pr-<unit>.json, checks-<unit>.json, runs-<unit>.json,
+#                     labels.json), for
 #                     dry runs and the offline tests; <name>.exit, if present,
 #                     is the query's exit status
 #   PIN_BUMP_RESULTS  also write the per-unit results, one JSON object per
@@ -199,7 +206,7 @@ one_unit() {
   local branch="pin-bump/$unit" wt="$work/wt-$unit"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_to="" prev_class="" closed_same marker
   local prev_seen="" prev_fp="" seen="" fp="" heal_if_same="" behind_clean="" merge_tree=""
-  local action="" class="" new="" note="" errors=""
+  local action="" class="" new="" note="" errors="" app_read_failed=""
 
   row() { # STATUS ACTION -- one result line for the summary
     jq -nc --arg unit "$unit" --arg old "$old" --arg new "${new:-$to}" --arg class "$class" \
@@ -285,8 +292,9 @@ one_unit() {
       # gets a marker merge-bot-prs.sh can read. Its clock starts today.
       note="${note}rebuilt to record its first-seen date. "
     elif [ -n "$remote_sha" ] && keeps_head "$remote_sha"; then
-      if [ "$prev_class" = auto ] && [ -z "$merge_tree" ]; then
-        # Up to date with the base: nothing a bump could add.
+      if [ "$prev_class" = auto ] && [ -z "$merge_tree" ] && ! needs_app_push "$remote_sha"; then
+        # Up to date with the base: nothing a bump could add. (In App mode a
+        # head with no usable pull_request run is rebuilt below instead.)
         heal "$remote_sha"
         return $?
       fi
@@ -373,7 +381,7 @@ one_unit() {
         note="${note}rebuilt because the branch was behind $base and a fresh bump there gives a different tree (it reaches files the branch does not). "
       fi
     fi
-    if [ -n "$keep" ]; then
+    if [ -n "$keep" ] && ! needs_app_push "$remote_sha"; then
       heal "$remote_sha"
       return $?
     fi
@@ -536,7 +544,7 @@ one_unit() {
 # The helpers below run inside one_unit and share its locals (unit, branch,
 # pr_num, class, action, note, errors) through bash's dynamic scoping.
 
-# Start CI on the branch (the fallback after a push, and the heal in either
+# Start CI on the branch (the fallback after a push, and its heal; never in App
 # mode), with the workflow's own token. A failed dispatch is the unit's error, not a
 # warning: the PR would wait for checks that never start. The other workflow
 # is still dispatched, and the rest of the unit still runs; the next run's
@@ -578,6 +586,50 @@ ci_missing() { # SHA
   printf '%s' "${missing# }"
 }
 
+# Workflows among CHECK_WORKFLOWS with no pull_request run on SHA that counts,
+# space-separated. Only a run of the pull_request event is ruleset-eligible: the
+# checks of a dispatched run do not satisfy the required checks (docs/security.md),
+# whatever the check runs say. A run waiting for a maintainer's approval
+# (action_required) and a cancelled one have no result and would hold the merge,
+# so they count as missing, like a workflow with no run at all. Any other state
+# (queued, running, red, green) is a result or on its way to one. Fails when the
+# runs cannot be read, so an API error never reads as "all present".
+pr_ci_missing() { # SHA
+  local sha="$1" pair wf out rc=0 missing=""
+  out=$(with_workflow_token gh_read "runs-$unit" api \
+    "repos/$repo/actions/runs?head_sha=$sha&event=pull_request&per_page=100") || rc=$?
+  if [ "$rc" -ne 0 ] || ! jq -e '.workflow_runs | type == "array"' <<<"$out" >/dev/null 2>&1; then
+    log "could not read the pull_request runs on $sha (exit $rc)"
+    return 1
+  fi
+  for pair in "${CHECK_WORKFLOWS[@]}"; do
+    wf=${pair#*|}
+    case " $missing " in *" $wf "*) continue ;; esac
+    # The event is filtered again here, so a stub may answer every query with
+    # the commit's full list. A run's path can carry an @ref suffix.
+    jq -e --arg wf "$wf" 'any(.workflow_runs[]; .event == "pull_request"
+        and ((.path // "") | split("@")[0] | split("/") | last) == $wf
+        and .conclusion != "cancelled" and .conclusion != "action_required" and .status != "action_required")' \
+      <<<"$out" >/dev/null || missing="$missing $wf"
+  done
+  printf '%s' "${missing# }"
+}
+
+# App mode only: 0 when the head SHA has no pull_request run that counts (see
+# pr_ci_missing), so the branch is to be rebuilt and pushed with the App token,
+# which starts them, instead of kept and healed by a dispatch that the ruleset
+# would not count. 1 otherwise, also when the runs cannot be read, which heal
+# then reports as the unit's error (app_read_failed).
+needs_app_push() { # HEAD_SHA
+  [ -n "$app" ] || return 1
+  local sha="$1" missing rc=0
+  missing=$(pr_ci_missing "$sha") || rc=$?
+  if [ "$rc" -ne 0 ]; then app_read_failed=1; return 1; fi
+  [ -n "$missing" ] || return 1
+  note="${note}rebuilt and pushed with the App token: ${sha:0:12} has no pull_request run that counts for ${missing// /, } (a dispatched run does not satisfy the required checks). "
+  return 0
+}
+
 # 0 when the branch's head commit may stay: it is up to date with the base,
 # or behind it but merging cleanly. Behind is not a reason to rebuild by
 # itself. The ruleset does not require branches to be up to date, and a new
@@ -604,12 +656,26 @@ keeps_head() { # HEAD_SHA
 # An open PR already at the target version, on a branch that stays as it is:
 # nothing to rebuild, but whatever the run that opened it failed to do is done
 # now. Without this a one-off dispatch failure would leave the PR waiting for
-# checks that never start, and merge-bot-prs.sh would never merge it.
+# checks that never start, and merge-bot-prs.sh would never merge it. In App
+# mode there is nothing to do here: a head without pull_request runs is not
+# healed but rebuilt (needs_app_push), so this only reports.
 heal() { # HEAD_SHA
   local sha="$1" missing rc
   class=$prev_class
   action="#$pr_num already targets $to"
   [ -z "${behind_clean:-}" ] || note="${note}behind $base, but a fresh bump there gives exactly the tree merging it gives; left as is so approved workflow runs stay valid. "
+
+  if [ -n "$app" ]; then
+    # needs_app_push has just read this head's pull_request runs: they are
+    # there, or they could not be read. Nothing is dispatched in App mode.
+    if [ -n "$app_read_failed" ]; then
+      errors="${errors}could not read the pull_request runs on ${sha:0:12}, so CI was not confirmed. "
+    else
+      action="$action; pull_request checks present on ${sha:0:12}"
+    fi
+    finish unchanged
+    return
+  fi
 
   rc=0; missing=$(ci_missing "$sha") || rc=$?
   if [ "$rc" -ne 0 ]; then

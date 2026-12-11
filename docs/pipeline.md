@@ -384,9 +384,15 @@ release date they like, but not the day this repository first saw the release.
   review` also runs on a dispatch from any branch but `main`, comparing it with `main`
   ([Repository security checks](security.md#repository-security-checks)).
 
-In both modes the heal below dispatches CI for a head commit whose required checks never reported
-(a head pushed with the workflow token before the App existed, say, or a lost dispatch), with the
-workflow's own token: the App is given neither `actions` nor `checks`.
+The heal below depends on the mode too, because a dispatched run does not satisfy the branch
+ruleset's required checks ([Security](security.md#required-checks)). Without the App, it dispatches
+CI for a head commit whose required checks never reported (a lost dispatch, say). With the App it
+never dispatches: a head with no `pull_request` run of Build and Push or of Security that is
+neither cancelled nor *action required* is rebuilt and pushed with the App token, which starts
+them. That includes a PR that was already open when the App was adopted, pushed with the workflow
+token, whose dispatched checks are green but whose `pull_request` runs are held or missing. The
+reads and the dispatch use the workflow's own token: the App is given neither `actions` nor
+`checks`.
 
 **Merging.** [merge-bot-prs.yml](../.github/workflows/merge-bot-prs.yml) is started by:
 
@@ -463,7 +469,9 @@ rewrite the same count and docs lines), and rebuilds it from scratch otherwise.
 
 **Runs are idempotent.** A pin-bump PR at an older version is rebuilt from `main` and updated in
 place. One already at the target version is not rebuilt, but if its required checks never
-reported on its head commit, the workflows whose checks are missing are dispatched again. That
+reported on its head commit, the workflows whose checks are missing are dispatched again (with the
+App: if it has no usable `pull_request` run, the branch is rebuilt and pushed instead, keeping
+its first-seen date). That
 holds for a branch that is merely behind `main` too, as long as `git merge-tree` says it merges
 cleanly and the merge gives exactly the tree a fresh run from `main` would. For a pin-bump branch
 that run is the bump itself, again, on `main` as it is now (a review unit already re-runs it; an
@@ -521,7 +529,7 @@ lifecycle use one when it is configured, and need no click. One-time setup, by a
 2. **Repository permissions**: *Contents* **Read and write**, *Pull requests* **Read and write**,
    *Metadata* **Read-only** (mandatory, set automatically). Nothing else: not *Workflows*
    (a bump must never change a workflow file), and not *Actions* or *Checks*, since the dispatch
-   and the check-run reads use the workflow's own token. *Where can this App be installed*:
+   and the check-run and workflow-run reads use the workflow's own token. *Where can this App be installed*:
    **Only on this account**.
 3. *Create GitHub App*. On its page note the **Client ID** (the numeric **App ID** works as well:
    the token action hands either to GitHub as the App's identity), and under *Private keys*
@@ -545,10 +553,12 @@ What it does, and how to check or undo it:
 - **`BOT_APP_SLUG` must name that App.** The merge bot merges only PRs by the login it is told. The
   jobs compare it with the slug the token action reports, and fail before pushing if they differ,
   so a typo cannot open PRs nobody merges.
-- **Existing PRs** opened by `github-actions[bot]` keep merging: the merge bot accepts both logins,
-  and the next daily run updates them with the App's token (any collaborator with write access can
-  edit a PR, an App with *Pull requests: write* included). A PR's author never changes; a bump
-  that is rebuilt is simply pushed by the App from then on.
+- **Existing PRs** opened by `github-actions[bot]` keep merging: the merge bot accepts both logins.
+  The next daily run re-pushes with the App's token every one whose head has no usable
+  `pull_request` run (one pushed with the workflow token has dispatched checks only, which the
+  ruleset does not count), and the new head's `pull_request` runs start by themselves. A PR's author
+  never changes; a branch that is rebuilt is simply pushed by the App from then on. A PR whose
+  `pull_request` runs a maintainer already approved and that are green is left as it is.
 - **Blast radius.** The token lives for the one job (it is revoked when the job ends, and
   expires within an hour regardless), is limited to this repository, to contents and pull
   requests write, and is passed to the script through the environment only. The private key sits

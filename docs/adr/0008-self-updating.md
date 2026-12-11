@@ -531,18 +531,27 @@ workflow meant to need none, and a daily rebuild of a branch voided it again.
   `pull-requests: write` (Metadata read is implicit), lives for that job and is revoked at its end.
   What an App token pushes or opens starts workflows like a person's, so the `pull_request`
   runs of Build and Push and Security start by themselves and are not held for approval.
-- **Nothing is dispatched after a push in that mode.** The branch's CI is the PR's own, started by
-  the push, and a dispatch too would run all of it twice. The scripts
+- **Nothing is dispatched in that mode, after a push or ever.** The branch's CI is the PR's own,
+  started by the push, and a dispatch too would run all of it twice. The scripts
   take `GH_TOKEN_IS_APP=1` from the workflow and skip it; `GH_TOKEN` is the App token for the push,
   the PR create and edit, and the label.
-- **The heal is kept, and dispatches in either mode.** A head commit whose required checks never
-  reported is dispatched again by the next run, which pushed nothing: a head pushed with
-  `GITHUB_TOKEN` before the App existed (every open PR on the day this was adopted), a lost
-  dispatch, a cancelled run. That dispatch and the check-run reads use the workflow's own token,
+- **The heal re-pushes in App mode, and dispatches only in the fallback.** A dispatched run does
+  not satisfy the ruleset's required checks, so dispatching a head that has none of its own would
+  leave the merge held on its `pull_request` runs. In App mode a head commit that has, for Build
+  and Push or for Security, no `pull_request` run that is neither cancelled nor *action required*
+  (listed through `actions/runs?head_sha=<sha>&event=pull_request`, whatever the check runs say) is
+  not healed: its branch is rebuilt from `main` and pushed with the App token, which starts those
+  runs. The first-seen date and values digest carry over, so a review bump's cooldown does not
+  restart. That covers a head pushed with `GITHUB_TOKEN` before the App existed (every open PR on
+  the day this was adopted: its dispatched check runs are present, its `pull_request` runs are
+  absent or held), and one pushed by the App whose `pull_request` run was cancelled or never
+  started. A head whose `pull_request` runs exist, red or still running, is left alone. In the
+  fallback mode the heal is unchanged: the workflows whose check runs never reported are
+  dispatched again. The `pull_request` run reads and the dispatch use the workflow's own token,
   passed as `GH_WORKFLOW_TOKEN`, so the App needs neither `actions` nor `checks`.
 - **Fallback, exactly as before.** With the repository variable `BOT_APP_ID` or the secret
   `BOT_APP_PRIVATE_KEY` empty, no token is minted and the scripts run with `GITHUB_TOKEN` and
-  dispatch after each push. A configured App whose token cannot be minted fails the run before
+  dispatch after each push, and heal by dispatching. A configured App whose token cannot be minted fails the run before
   anything is written; it never falls back silently, because a fallback that quietly
   reintroduces the approval wait would look like a working pipeline.
 - **The merge bot also accepts that App's PRs, and only that App's.** The author of a PR opened

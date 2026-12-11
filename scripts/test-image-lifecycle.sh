@@ -492,6 +492,16 @@ BOT='41898282+github-actions[bot]@users.noreply.github.com'
 CHECKS_ALL='{"total_count":4,"check_runs":[{"name":"CI result","conclusion":"success"},
   {"name":"Repository secret scan","conclusion":"success"},{"name":"CodeQL (workflows)","conclusion":"success"},
   {"name":"Dependency review","conclusion":"success"}]}'
+# The pull_request runs of Build and Push and Security on a head (App mode): one
+# still running and one with a ref suffix on its path, one red, none held.
+RUNS_PR='{"workflow_runs":[
+  {"event":"pull_request","path":".github/workflows/build-and-push.yml","status":"in_progress","conclusion":null},
+  {"event":"pull_request","path":".github/workflows/security.yml@refs/pull/501/merge","status":"completed","conclusion":"failure"}]}'
+# What a PR pushed with the workflow token has: runs of a dispatch, which the
+# ruleset does not count (the API call filters them out; the script asks again).
+RUNS_DISPATCHED='{"workflow_runs":[
+  {"event":"workflow_dispatch","path":".github/workflows/build-and-push.yml","status":"completed","conclusion":"success"},
+  {"event":"workflow_dispatch","path":".github/workflows/security.yml","status":"completed","conclusion":"success"}]}'
 
 # scenario NAME -- origin with main at the base tree (optionally changed by
 # a function given as $2 before the commit), a clone to run in, a stub dir.
@@ -925,19 +935,61 @@ check "the body says CI starts by itself, not by dispatch" \
   bash -c "grep -q 'CI starts by itself' '$log.body' && ! grep -q 'dispatching' '$log.body'"
 check "  and still records the action for the next run" grep -qxF "<!-- image-lifecycle: action=add image=$PY_IMG key=python:$PY-slim-trixie -->" "$log.body"
 
-echo "prs 16: App token -> the heal still dispatches CI that never reported, with the workflow token"
+echo "prs 16: App token -> a head with no usable pull_request run is rebuilt and pushed with the App token, never dispatched"
+# A dispatched run does not satisfy the ruleset's required checks, so the green
+# check runs below (a PR that was open before the App) are no reason to keep it.
 sha=$(head_of "$BR")
 pr_stub "$BR" 501 OPEN "python:$PY-slim-trixie" add "$PY_IMG"
-echo '{"total_count":1,"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-${BR//\//_}.json"
+printf '%s' "$CHECKS_ALL" > "$stub/checks-${BR//\//_}.json"
+printf '%s' "$RUNS_DISPATCHED" > "$stub/runs-${BR//\//_}.json"
 : > "$log"; rm -f "$log.tok"
 app_env; run_prs; app_off
-check "exit 0, unchanged" [ "$rc:$(rrow "$PY_IMG" status)" = "0:unchanged" ]
-check "only security.yml dispatched" [ "$(grep '^workflow run' "$log")" = "workflow run security.yml --repo o/r --ref $BR" ]
-check "  with the workflow's token: the App is not given actions: write" [ "$(tok_of 'workflow run')" = wf-secret ]
-check "the branch was not pushed, the PR not edited" bash -c "[ '$(head_of "$BR")' = '$sha' ] && ! grep -qE '^pr (edit|create)' '$log'"
-printf '%s' "$CHECKS_ALL" > "$stub/checks-${BR//\//_}.json"
+check "exit 0, rebuilt" [ "$rc:$(rrow "$PY_IMG" status)" = "0:ok" ]
+check "  the row says CI started by the push" [ "$(rrow "$PY_IMG" did)" = "updated #501 (was python:$PY-slim-trixie), CI started by the push" ]
+check "a new head commit on main" bash -c "[ '$(head_of "$BR")' != '$sha' ] && [ '$(git -C "$origin" rev-parse "$BR^")' = '$(main_sha)' ]"
+check "  the note says why" bash -c "jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'rebuilt and pushed with the App token: ${sha:0:12} has no pull_request run that counts for build-and-push.yml, security.yml'"
+check "the PR was edited with the App token" [ "$(tok_of 'pr edit')" = app-secret ]
+check "nothing was dispatched, in either workflow" not_logged '^workflow run'
+check "the body still records the action for the next run" grep -qxF "<!-- image-lifecycle: action=add image=$PY_IMG key=python:$PY-slim-trixie -->" "$log.body"
+# Every pull_request run is there (one running, one red): nothing is written, and
+# the check runs are not even read.
+sha=$(head_of "$BR")
+printf '%s' "$RUNS_PR" > "$stub/runs-${BR//\//_}.json"; echo 1 > "$stub/checks-${BR//\//_}.exit"
 : > "$log"; app_env; run_prs; app_off
-check "checks present: no write at all" not_logged '.'
+rm -f "$stub/checks-${BR//\//_}.exit"
+check "pull_request runs present: unchanged, exit 0" [ "$rc:$(rrow "$PY_IMG" status)" = "0:unchanged" ]
+check "  no write at all, branch untouched" bash -c "[ ! -s '$log' ] && [ '$(head_of "$BR")' = '$sha' ]"
+# Held for a maintainer's approval, or cancelled: no result, so rebuilt.
+jq '.workflow_runs |= map(.conclusion = "action_required")' <<<"$RUNS_PR" > "$stub/runs-${BR//\//_}.json"
+: > "$log"; app_env; run_prs; app_off
+check "runs held as action_required: rebuilt" [ "$(head_of "$BR")" != "$sha" ]
+sha=$(head_of "$BR")
+jq '(.workflow_runs[] | select(.path | startswith(".github/workflows/security.yml")) | .conclusion) = "cancelled"' <<<"$RUNS_PR" > "$stub/runs-${BR//\//_}.json"
+: > "$log"; app_env; run_prs; app_off
+check "a cancelled pull_request run: rebuilt, and the note names that workflow only" \
+  bash -c "[ '$(head_of "$BR")' != '$sha' ] && jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -qF 'that counts for security.yml (a dispatched'"
+check "  nothing dispatched" not_logged '^workflow run'
+# The runs cannot be read: an error, not a guess either way.
+sha=$(head_of "$BR")
+echo '{"message":"Server Error"}' > "$stub/runs-${BR//\//_}.json"; echo 1 > "$stub/runs-${BR//\//_}.exit"
+: > "$log"; app_env; run_prs; app_off
+rm -f "$stub/runs-${BR//\//_}.exit"
+check "unreadable pull_request runs: exit 1, an error row" [ "$rc:$(rrow "$PY_IMG" status)" = "1:error" ]
+check "  nothing pushed, edited or dispatched" bash -c "[ '$(head_of "$BR")' = '$sha' ] && [ ! -s '$log' ]"
+# Behind main with a clean merge that equals a rebuild: kept in the fallback
+# (prs 4a), but in App mode still rebuilt when its head has no usable run.
+move_main clean
+sha=$(head_of "$BR")
+check "the PR's branch is behind main, and merges into it cleanly" bash -c "! git -C '$origin' merge-base --is-ancestor main '$BR' && git -C '$origin' merge-tree --write-tree main '$BR' >/dev/null"
+printf '%s' "$RUNS_PR" > "$stub/runs-${BR//\//_}.json"
+: > "$log"; app_env; run_prs; app_off
+check "  with pull_request runs: left as it is" bash -c "[ '$(head_of "$BR")' = '$sha' ] && [ ! -s '$log' ]"
+printf '%s' "$RUNS_DISPATCHED" > "$stub/runs-${BR//\//_}.json"
+: > "$log"; app_env; run_prs; app_off
+check "  without any: rebuilt onto main, pushed with the App token" \
+  bash -c "[ '$(head_of "$BR")' != '$sha' ] && [ '$(git -C "$origin" rev-parse "$BR^")' = '$(main_sha)' ] && [ '$(tok_of 'pr edit')' = app-secret ]"
+check "  and not described as rebuilt for being behind" bash -c "! jq -r 'select(.image == \"$PY_IMG\") | .note' '$res' | grep -q 'rebuilt because the branch was behind'"
+check "  nothing dispatched" not_logged '^workflow run'
 
 echo "prs 17: no App -> dispatched after the push as before, with the workflow token when one is given"
 fixtures r17; py_ga; scenario r17

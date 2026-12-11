@@ -1684,6 +1684,16 @@ CHECKS_ALL='{"total_count":4,"check_runs":[{"name":"CI result","conclusion":"fai
   {"name":"Repository secret scan","conclusion":"success"},{"name":"CodeQL (workflows)","conclusion":"success"},
   {"name":"Dependency review","conclusion":"success"}]}'
 CHECKS_NONE='{"total_count":0,"check_runs":[]}'
+# The pull_request runs of Build and Push and Security on a head (App mode):
+# one still running and one with a ref suffix on its path, one red, none held.
+RUNS_PR='{"workflow_runs":[
+  {"event":"pull_request","path":".github/workflows/build-and-push.yml","status":"in_progress","conclusion":null},
+  {"event":"pull_request","path":".github/workflows/security.yml@refs/pull/8/merge","status":"completed","conclusion":"failure"}]}'
+# What a PR pushed with the workflow token has: runs of a dispatch, which the
+# ruleset does not count. The API call filters them out; the script asks again.
+RUNS_DISPATCHED='{"workflow_runs":[
+  {"event":"workflow_dispatch","path":".github/workflows/build-and-push.yml","status":"completed","conclusion":"success"},
+  {"event":"workflow_dispatch","path":".github/workflows/security.yml","status":"completed","conclusion":"success"}]}'
 
 # scenario NAME -- fresh origin (main at the baseline pins), a clean clone to
 # run in, a stub directory, and an empty gh log.
@@ -2263,22 +2273,97 @@ check "the branch moved, pushed leased as before" [ "$(head_of pin-bump/trivy)" 
 check "the PR was edited with the App token" [ "$(tok_of 'pr edit')" = app-secret ]
 check "no dispatch" not_logged '^workflow run'
 
-echo "case 6q: App token -> the heal still dispatches CI that never reported, with the workflow token, and only that"
+echo "case 6q: App token -> a head with no usable pull_request run is rebuilt and pushed with the App token, never dispatched"
+# A dispatched run does not satisfy the ruleset's required checks, so the check
+# runs below (present, green) are no reason to leave the head alone.
 scenario q
-sha=$(seed trivy "$BOT" "$BOT")
-pr trivy 8 OPEN 0.75.0 auto
-echo '{"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-trivy.json"
-app_env; run_prs <<< 'trivy 0.75.0'; app_off
-check "exit 0, unchanged" [ "$rc:$(rfield trivy status)" = "0:unchanged" ]
-check "only security.yml dispatched" [ "$(grep '^workflow run' "$log")" = "workflow run security.yml --repo o/r --ref pin-bump/trivy" ]
-check "  with the workflow's token: the App is not given actions: write" [ "$(tok_of 'workflow run')" = wf-secret ]
-check "the branch was not pushed, the PR not edited" bash -c "[ '$(head_of pin-bump/trivy)' = '$sha' ] && ! grep -qE '^pr (edit|create)' '$log'"
-scenario q2
-seed trivy "$BOT" "$BOT" > /dev/null
+old_sha=$(seed trivy "$BOT" "$BOT")
 pr trivy 8 OPEN 0.75.0 auto
 printf '%s' "$CHECKS_ALL" > "$stub/checks-trivy.json"
+printf '%s' "$RUNS_DISPATCHED" > "$stub/runs-trivy.json"
 app_env; run_prs <<< 'trivy 0.75.0'; app_off
-check "checks present: no write at all" bash -c "! grep -qE '^(pr|workflow) ' '$log'"
+check "exit 0, rebuilt" [ "$rc:$(rfield trivy status)" = "0:ok" ]
+expect_row trivy action "updated #8 (was 0.75.0), CI started by the push"
+check "the branch was pushed again: a new head commit on main" \
+  bash -c "[ '$(head_of pin-bump/trivy)' != '$old_sha' ] && [ '$(git -C "$origin" rev-parse pin-bump/trivy^)' = '$(main_sha)' ]"
+check "  and the note says why" bash -c "jq -r 'select(.unit == \"trivy\") | .note' '$res' | grep -qF 'rebuilt and pushed with the App token: ${old_sha:0:12} has no pull_request run that counts for build-and-push.yml, security.yml'"
+check "the PR was edited with the App token" [ "$(tok_of 'pr edit')" = app-secret ]
+check "nothing was dispatched, in either workflow" not_logged '^workflow run'
+check "the body still carries the marker the merge bot reads" \
+  grep -qE '^<!-- pin-bump: unit=trivy to=0\.75\.0 class=auto seen=[0-9-]{10} fp=[0-9a-f]{16} -->$' "$log.body"
+# Every pull_request run is there (one still running, one with a ref suffix on
+# its path) or red: a result, or on its way to one. Nothing is written, and the
+# check runs are not even read.
+scenario q2
+sha=$(seed trivy "$BOT" "$BOT")
+pr trivy 8 OPEN 0.75.0 auto
+printf '%s' "$RUNS_PR" > "$stub/runs-trivy.json"; echo 1 > "$stub/checks-trivy.exit"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "pull_request runs present: unchanged, exit 0" [ "$rc:$(rfield trivy status)" = "0:unchanged" ]
+check "  no write at all, no dispatch" [ ! -s "$log" ]
+check "  the branch is as it was" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+# A pre-App PR whose pull_request runs wait for a maintainer's click.
+scenario q3
+sha=$(seed trivy "$BOT" "$BOT")
+pr trivy 8 OPEN 0.75.0 auto
+jq '.workflow_runs |= map(.conclusion = "action_required")' <<<"$RUNS_PR" > "$stub/runs-trivy.json"
+printf '%s' "$CHECKS_ALL" > "$stub/checks-trivy.json"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "runs held as action_required: rebuilt, pushed with the App token" \
+  bash -c "[ '$(rfield trivy status)' = ok ] && [ '$(head_of pin-bump/trivy)' != '$sha' ] && [ '$(tok_of 'pr edit')' = app-secret ]"
+check "  nothing dispatched" not_logged '^workflow run'
+scenario q3b
+sha=$(seed trivy "$BOT" "$BOT")
+pr trivy 8 OPEN 0.75.0 auto
+jq '.workflow_runs |= map(.status = "action_required" | .conclusion = null)' <<<"$RUNS_PR" > "$stub/runs-trivy.json"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "runs with status action_required: rebuilt too" [ "$(head_of pin-bump/trivy)" != "$sha" ]
+# An App push whose run was cancelled: only that workflow is named.
+scenario q4
+sha=$(seed trivy "$BOT" "$BOT")
+pr trivy 8 OPEN 0.75.0 auto
+jq '(.workflow_runs[] | select(.path | startswith(".github/workflows/security.yml")) | .conclusion) = "cancelled"' <<<"$RUNS_PR" > "$stub/runs-trivy.json"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "a cancelled pull_request run: rebuilt, and the note names that workflow only" \
+  bash -c "[ '$(head_of pin-bump/trivy)' != '$sha' ] && jq -r 'select(.unit == \"trivy\") | .note' '$res' | grep -qF 'that counts for security.yml (a dispatched'"
+check "  nothing dispatched" not_logged '^workflow run'
+# The runs cannot be read: an error, not a guess either way.
+scenario q5
+sha=$(seed trivy "$BOT" "$BOT")
+pr trivy 8 OPEN 0.75.0 auto
+echo '{"message":"Server Error"}' > "$stub/runs-trivy.json"; echo 1 > "$stub/runs-trivy.exit"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "unreadable pull_request runs: exit 1, an error row" [ "$rc:$(rfield trivy status)" = "1:error" ]
+check "  nothing pushed, edited or dispatched" bash -c "[ '$(head_of pin-bump/trivy)' = '$sha' ] && [ ! -s '$log' ]"
+# A review PR keeps its first-seen date through that rebuild: its sums are unchanged.
+scenario q6
+sha=$(seed gcloud "$BOT" "$BOT")
+pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
+printf '%s' "$RUNS_DISPATCHED" > "$stub/runs-gcloud.json"
+app_env; run_prs <<< 'gcloud 589.0.0'; app_off
+check "a review PR with no usable pull_request run is rebuilt" [ "$(head_of pin-bump/gcloud)" != "$sha" ]
+check "  with the first-seen date kept, so the cooldown does not restart" \
+  bash -c "grep -qF 'class=review seen=2026-09-25 fp=$fp_gcloud -->' '$log.body'"
+check "  and no dispatch" not_logged '^workflow run'
+# Behind main with a clean merge that equals a fresh bump: kept in the fallback
+# (6c2), but in App mode still rebuilt when its head has no usable run.
+scenario q7
+sha=$(seed_bump trivy 0.75.0)
+advance_main
+pr trivy 8 OPEN 0.75.0 auto
+printf '%s' "$RUNS_DISPATCHED" > "$stub/runs-trivy.json"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "a behind-but-clean head with no usable run is rebuilt onto main" \
+  bash -c "[ '$(head_of pin-bump/trivy)' != '$sha' ] && [ '$(git -C "$origin" rev-parse pin-bump/trivy^)' = '$(main_sha)' ]"
+check "  without a dispatch" not_logged '^workflow run'
+scenario q8
+sha=$(seed_bump trivy 0.75.0)
+advance_main
+pr trivy 8 OPEN 0.75.0 auto
+printf '%s' "$RUNS_PR" > "$stub/runs-trivy.json"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "a behind-but-clean head whose pull_request runs exist is left as it is" \
+  bash -c "[ '$(head_of pin-bump/trivy)' = '$sha' ] && [ ! -s '$log' ]"
 
 echo "case 6r: no App (GH_TOKEN_IS_APP empty) -> dispatched after the push as before, with the workflow token when one is given"
 scenario r

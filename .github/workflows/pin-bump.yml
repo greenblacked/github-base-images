@@ -87,7 +87,7 @@ jobs:
     permissions:
       contents: write       # push the pin-bump/* branches (GITHUB_TOKEN fallback)
       pull-requests: write  # open and edit the PRs, label them (GITHUB_TOKEN fallback)
-      actions: write        # `gh workflow run` on a bump branch: the fallback, and the heal
+      actions: write        # `gh workflow run` on a bump branch (the fallback and its heal); reads the pull_request runs of a head (App mode)
       checks: read          # whether CI ever reported on an existing bump PR
       attestations: read    # vendors' GitHub artifact attestations (bump-pins.sh ghattest)
     env:

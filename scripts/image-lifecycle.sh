@@ -46,7 +46,9 @@
 # the way scripts/pin-bump-prs.sh does for pins: rebuilt from main, one commit
 # by github-actions[bot], pushed with a lease, CI started on the branch (by the
 # push itself with a GitHub App token, by a dispatch with the workflow token),
-# healed on a re-run, never pushed over a commit someone else made, never
+# healed on a re-run (with the App, by pushing again a head that has no usable
+# pull_request run, never by a dispatch: a dispatched run does not satisfy the
+# ruleset's required checks), never pushed over a commit someone else made, never
 # reopened once closed. merge-bot-prs.sh merges it when green. It never
 # touches .github/workflows/.
 #
@@ -56,14 +58,15 @@
 #                      workflow's own GITHUB_TOKEN, or a GitHub App installation
 #                      token (contents and pull requests write)
 #   GH_TOKEN_IS_APP=1  prs: GH_TOKEN is an App token, so what it pushes and opens
-#                      starts workflows by itself and CI is not dispatched after
-#                      a push, only to heal a head with no checks. Empty (the
-#                      fallback): GH_TOKEN is the workflow token, pushes start
-#                      nothing, and CI is dispatched after every push
+#                      starts workflows by itself, so CI is never dispatched;
+#                      a head with no usable pull_request run is rebuilt and
+#                      pushed again. Empty (the fallback): GH_TOKEN is the
+#                      workflow token, pushes start nothing, and CI is
+#                      dispatched after every push and by the heal
 #   GH_WORKFLOW_TOKEN  prs: the workflow's own GITHUB_TOKEN, for what an App
 #                      token is not given the permission for: `gh workflow run`
-#                      (actions: write) and the check-run reads (checks: read).
-#                      Default: GH_TOKEN
+#                      (actions: write), and the check-run and workflow-run
+#                      reads (checks: read, actions: read). Default: GH_TOKEN
 #   BOT_APP_SLUG       prs: the App's slug, without "[bot]": its open
 #                      lifecycle/* PRs count as this workflow's own, next to
 #                      github-actions[bot]'s, when closing what is no longer due
@@ -76,7 +79,8 @@
 #                      ("<url> <file>", "<url> @404" or "<url> @fail"); a URL
 #                      not listed fails rather than reaching the network
 #   LIFECYCLE_GH_STUB  directory of canned answers for the read-only gh
-#                      queries (pr-<branch with / as _>.json, checks-<...>.json)
+#                      queries (pr-<branch with / as _>.json, checks-<...>.json,
+#                      runs-<...>.json)
 #   LIFECYCLE_RESULTS  prs: also write the per-action results here (JSON lines)
 #
 # Exit: 0 done (warnings included), 1 an action failed, 2 usage or a broken
@@ -1017,7 +1021,7 @@ one_action() { # ACTION-JSON
   action=$(jq -r .action <<<"$a"); img=$(jq -r .image <<<"$a"); key=$(jq -r .key <<<"$a")
   branch="lifecycle/$action-$img"; slug=${branch//\//_}; wt="$work/wt-$action-$img"
   local remote_sha pr_all open_json pr_num="" pr_url="" prev_key="" closed_same note="" errors="" status=""
-  local result_action="" behind_clean="" merge_tree="" behind=""
+  local result_action="" behind_clean="" merge_tree="" behind="" app_read_failed=""
 
   row() { # STATUS ACTION
     jq -nc --arg a "$action" --arg i "$img" --arg k "$key" --arg pr "$pr_url" --arg s "$1" --arg act "$2" --arg n "$note" \
@@ -1058,11 +1062,16 @@ one_action() { # ACTION-JSON
 
   if [ -n "$open_json" ] && [ "$prev_key" = "$key" ] && [ -n "$remote_sha" ]; then
     if git merge-base --is-ancestor "origin/$base" "$remote_sha"; then
-      heal "$remote_sha"
-      return $?
+      # Up to date. (In App mode a head with no usable pull_request run is
+      # rebuilt below instead.)
+      if ! needs_app_push "$remote_sha"; then
+        heal "$remote_sha"
+        return $?
+      fi
+    else
+      clean_merge_tree "$remote_sha"
+      behind=1
     fi
-    clean_merge_tree "$remote_sha"
-    behind=1
   fi
 
   # --- rebuild the branch from the base, in a throwaway worktree.
@@ -1104,8 +1113,11 @@ one_action() { # ACTION-JSON
       built=$build_day
       if [ "$(git -C "$wt" write-tree)" = "$merge_tree" ]; then
         behind_clean=1; note=""
-        heal "$remote_sha"
-        return $?
+        if ! needs_app_push "$remote_sha"; then
+          heal "$remote_sha"
+          return $?
+        fi
+        behind=""  # rebuilt for its CI, not for being behind
       fi
     fi
   fi
@@ -1168,6 +1180,41 @@ dispatch() { # WORKFLOW...
     else errors="${errors}gh workflow run $wf failed (exit $rc). "; fi
   done
 }
+# Workflows among CHECK_WORKFLOWS with no pull_request run on SHA that counts,
+# space-separated. Only a run of the pull_request event is ruleset-eligible: the
+# checks of a dispatched run do not satisfy the required checks, whatever the
+# check runs say. A run waiting for a maintainer's approval (action_required) or
+# cancelled has no result and would hold the merge, so it counts as missing;
+# any other state is a result or on its way to one. Fails when the runs cannot
+# be read.
+pr_ci_missing() { # SHA
+  local sha="$1" pair wf out rc=0 missing=""
+  out=$(with_workflow_token gh_read "runs-$slug" api "repos/$repo/actions/runs?head_sha=$sha&event=pull_request&per_page=100") || rc=$?
+  if [ "$rc" -ne 0 ] || ! jq -e '.workflow_runs | type == "array"' <<<"$out" >/dev/null 2>&1; then return 1; fi
+  for pair in "${CHECK_WORKFLOWS[@]}"; do
+    wf=${pair#*|}
+    case " $missing " in *" $wf "*) continue ;; esac
+    # A run's path can carry an @ref suffix.
+    jq -e --arg wf "$wf" 'any(.workflow_runs[]; .event == "pull_request"
+        and ((.path // "") | split("@")[0] | split("/") | last) == $wf
+        and .conclusion != "cancelled" and .conclusion != "action_required" and .status != "action_required")' \
+      <<<"$out" >/dev/null || missing="$missing $wf"
+  done
+  printf '%s' "${missing# }"
+}
+# App mode only: 0 when the head SHA has no pull_request run that counts, so the
+# branch is rebuilt and pushed with the App token, which starts them, instead of
+# healed by a dispatch the ruleset would not count. 1 otherwise, also when the
+# runs cannot be read, which heal then reports as an error (app_read_failed).
+needs_app_push() { # HEAD_SHA
+  [ -n "$app" ] || return 1
+  local sha="$1" missing rc=0
+  missing=$(pr_ci_missing "$sha") || rc=$?
+  if [ "$rc" -ne 0 ]; then app_read_failed=1; return 1; fi
+  [ -n "$missing" ] || return 1
+  note="${note}rebuilt and pushed with the App token: ${sha:0:12} has no pull_request run that counts for ${missing// /, } (a dispatched run does not satisfy the required checks). "
+  return 0
+}
 ci_missing() { # SHA
   local sha="$1" pair c wf out rc missing=""
   for pair in "${CHECK_WORKFLOWS[@]}"; do
@@ -1211,6 +1258,17 @@ heal() { # HEAD_SHA
   local sha="$1" missing rc=0
   result_action="#$pr_num already up to date"
   [ -z "${behind_clean:-}" ] || note="${note}behind $base, but merging it gives exactly what a rebuild gives; left as is so approved workflow runs stay valid. "
+  if [ -n "$app" ]; then
+    # needs_app_push has just read this head's pull_request runs: they are
+    # there, or they could not be read. Nothing is dispatched in App mode.
+    if [ -n "$app_read_failed" ]; then
+      errors="${errors}could not read the pull_request runs on ${sha:0:12}, so CI was not confirmed. "
+    else
+      result_action="$result_action; pull_request checks present on ${sha:0:12}"
+    fi
+    finish unchanged
+    return
+  fi
   missing=$(ci_missing "$sha") || rc=$?
   if [ "$rc" -ne 0 ]; then
     errors="${errors}could not read the check runs on ${sha:0:12}, so CI was neither confirmed nor re-dispatched. "
