@@ -389,12 +389,13 @@ ruleset's required checks ([Security](security.md#required-checks)). Without the
 CI for a head commit whose required checks never reported (a lost dispatch, say). With the App it
 never dispatches: a head with no `pull_request` run of Build and Push or of Security that is
 neither cancelled, stale nor *action required* is rebuilt and pushed with the App token, which
-starts them. An up-to-date head is rebuilt as of the day it was built, so a re-push changes no
-dated field (a deprecation's announcement date, a retirement's date). A run that failed to start
-(`startup_failure`) counts as present, so it is not re-pushed every day, but the row says so. A head
-that was already pushed with the App token (recorded in the PR body) and still has no usable run is not
-pushed again: the row is an error saying App pushes appear to be held. That includes a PR that was already open when the App was adopted, pushed with the workflow
-token, whose dispatched checks are green but whose `pull_request` runs are held or missing. The
+starts them. That includes a PR that was already open when the App was adopted, pushed with the
+workflow token, whose dispatched checks are green but whose `pull_request` runs are held or
+missing. An up-to-date head is rebuilt as of the day it was built, so a re-push changes no dated
+field (a deprecation's announcement date, a retirement's date). A run that failed to start
+(`startup_failure`) counts as present, so it is not re-pushed every day, but the row says so. A
+head that was already pushed with the App token (recorded in the PR body) and still has no usable
+run is not pushed again: the row is an error saying App pushes appear to be held. The
 reads and the dispatch use the workflow's own token: the App is given neither `actions` nor
 `checks`.
 
@@ -586,7 +587,8 @@ What it does, and how to check or undo it:
   and Push and Security, started by `<slug>[bot]`, with no *Approve and run* button, and
   `Actions → Pin bump` shows no `workflow_dispatch` runs of them for that branch. Then check one
   PR that was already open before the App, after the run that re-pushed it: its new head commit
-  is by the bot, has the same tree and dates as before, and shows the same `pull_request` runs. If
+  is by the bot, keeps the same dates and the same changes on top of main, and shows `pull_request`
+  runs. If
   a row says *App pushes appear to be held*, or a run *failed to start*, look at the App's
   installation and the Actions settings before the next daily run.
 
