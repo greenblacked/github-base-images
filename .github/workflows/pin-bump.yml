@@ -16,12 +16,33 @@
 # vendor checksum, or a major version) gets the `needs-review` label as
 # information and merges the same way; add the `hold` label to stop one.
 #
-# The token is the workflow's own GITHUB_TOKEN; no PAT, no app. Its one catch:
-# a push or PR it creates triggers no workflow, so the required checks would
-# never run. The script therefore dispatches Build and Push and Security on
-# each bump branch -- workflow_dispatch is the exception to that rule -- and
-# the check runs attach to the branch head, which is what merge-bot-prs.sh
-# reads.
+# Which token pushes and opens the PRs (docs/adr/0008-self-updating.md, the
+# 2026-12-11 amendment). No PAT, in either case.
+#
+#   A GitHub App installation token, when the App is configured (repository
+#   variable BOT_APP_ID and secret BOT_APP_PRIVATE_KEY, both non-empty; the
+#   variable BOT_APP_SLUG names it for the merge bot). It is minted for this
+#   job only by actions/create-github-app-token, scoped to this repository and
+#   to contents and pull requests write, and revoked when the job ends. A push
+#   or PR made with it starts the pull_request workflows like anyone's, so the
+#   required checks run by themselves with no maintainer click, and the script
+#   dispatches nothing after a push. It is never given `workflows` (pins never
+#   live in a workflow file), nor `actions` or `checks`: those two calls use
+#   the workflow's own token, below.
+#
+#   The workflow's own GITHUB_TOKEN, when the App is not configured. Its catch:
+#   a push or PR it creates triggers no workflow, and the runs a maintainer
+#   did not approve wait as action_required, which the base branch policy
+#   then holds the merge on. The script therefore dispatches Build and Push
+#   and Security on each bump branch -- workflow_dispatch is the exception to
+#   that rule -- and the check runs attach to the branch head, which is what
+#   merge-bot-prs.sh reads. This is the behaviour before the App existed.
+#
+# In both modes the commits stay github-actions[bot]'s (the foreign-commit
+# guards read that identity), the heal re-dispatches CI for a head whose checks
+# never reported, and the merge bot keeps using GITHUB_TOKEN, never the App.
+# If the App is configured but its token cannot be minted, or BOT_APP_SLUG does
+# not name it, the run fails before writing anything rather than falling back.
 name: Pin bump
 
 on:
@@ -64,11 +85,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write       # push the pin-bump/* branches
-      pull-requests: write  # open and edit the PRs, label them
-      actions: write        # `gh workflow run` on each bump branch
+      contents: write       # push the pin-bump/* branches (GITHUB_TOKEN fallback)
+      pull-requests: write  # open and edit the PRs, label them (GITHUB_TOKEN fallback)
+      actions: write        # `gh workflow run` on a bump branch: the fallback, and the heal
       checks: read          # whether CI ever reported on an existing bump PR
       attestations: read    # vendors' GitHub artifact attestations (bump-pins.sh ghattest)
+    env:
+      # Whether the App is configured. Decided here, because a step's `if`
+      # cannot read `secrets`; only this boolean reaches the environment.
+      BOT_APP_CONFIGURED: ${{ vars.BOT_APP_ID != '' && secrets.BOT_APP_PRIVATE_KEY != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,6 +104,37 @@ jobs:
           # from its environment at call time, so nothing needs to be left in
           # .git/config (zizmor: artipacked).
           persist-credentials: false
+
+      # The App's installation token, for the push and the PRs. No `owner` or
+      # `repositories`: the action then scopes it to this repository only.
+      # Only the two permissions the script uses (Metadata read comes with
+      # every token): not `workflows`, `actions` or `checks`. It is masked,
+      # and the action revokes it when the job ends. A failure here fails the
+      # job: a configured App that cannot mint is a setup error to see, not
+      # a reason to quietly go back to a token whose runs wait for approval.
+      - name: Create GitHub App token
+        id: app-token
+        if: ${{ env.BOT_APP_CONFIGURED == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The merge bot only takes PRs by the login BOT_APP_SLUG names. A slug
+      # that does not match this App would open PRs it never merges, so stop
+      # before the first push.
+      - name: Check BOT_APP_SLUG names this App
+        if: ${{ steps.app-token.outcome == 'success' }}
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          CONFIGURED_SLUG: ${{ vars.BOT_APP_SLUG }}
+        run: |
+          if [ "$CONFIGURED_SLUG" != "$APP_SLUG" ]; then
+            echo "::error::set the repository variable BOT_APP_SLUG to '$APP_SLUG' (this App's slug): the merge bot merges only PRs by the login it names"
+            exit 1
+          fi
 
       # The same check pin-drift.yml runs. Exit 3 (drift) and 1 (a vendor
       # unreachable) both produce a usable report; the script below reports
@@ -109,7 +165,14 @@ jobs:
 
       - name: Open or refresh pull requests
         env:
-          GH_TOKEN: ${{ github.token }}
+          # The App's token when one was minted (pushes and PRs made with it
+          # start CI by themselves), else the workflow's own.
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          # The workflow's own token, for `gh workflow run` and the check-run
+          # reads, which the App token is not given the permission for.
+          GH_WORKFLOW_TOKEN: ${{ github.token }}
+          # Tells the script nothing needs dispatching after a push.
+          GH_TOKEN_IS_APP: ${{ steps.app-token.outcome == 'success' && '1' || '' }}
           # Read by bump-pins.sh on api.github.com: release dates, and the
           # attestations API (GET /repos/<vendor>/attestations/sha256:<d>).
           # Both are reads of public repositories; the attestations endpoint

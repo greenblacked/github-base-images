@@ -576,6 +576,9 @@ checks from `workflow_dispatch` do **not** satisfy required checks in a branch r
 ([GitHub's event eligibility rules](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 Pull requests opened or updated with `GITHUB_TOKEN` can have `pull_request` runs awaiting
 maintainer approval ([trigger behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)).
+That is the case only when pin bump and the image lifecycle run without their GitHub App
+([Automatic updates](pipeline.md#the-github-app-for-bot-branches)): with it, their pushes and PRs
+start the `pull_request` runs by themselves and nothing waits for a click.
 A green dispatched build is not a substitute for those runs. The merge bot reports a blocked
 base-branch policy as waiting with a warning, including when policy changes during the merge
 attempt; unexpected merge failures still fail the job.
@@ -686,7 +689,8 @@ The pins live in the Dockerfiles, in `scripts/lint.sh` (the lint engines), in th
 requirements files, and, for the two binaries a workflow step downloads itself (gitleaks for the
 git history scan in `security.yml`, osv-scanner in `build-image.yml`), in
 [.github/tool-pins.env](../.github/tool-pins.env). None is in a workflow file: the pin-bump bot
-pushes with `GITHUB_TOKEN`, which GitHub refuses for any change under `.github/workflows/`, and
+pushes with `GITHUB_TOKEN`, which GitHub refuses for any change under `.github/workflows/` (and
+with its GitHub App's token, which is never granted `workflows`), and
 `bump-pins.sh --check` (run by lint) fails a pin there. `tool-pins.env` is data, never sourced:
 each step takes exactly one `KEY=value` line per key, the value a dotted version or a 64-hex
 sha256, and fails before downloading anything otherwise

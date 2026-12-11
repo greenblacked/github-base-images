@@ -8,7 +8,9 @@ baseline in the [2026-10-14 amendment](#amendment-2026-10-14-the-base-image-is-a
 `review` pin bumps wait a first-seen cooldown before they merge, and the cooldown fails closed, in
 the [2026-10-17 amendment](#amendment-2026-10-17-the-cooldown-fails-closed-and-has-a-clock-of-its-own);
 the tool pins the workflows read move out of `.github/workflows/` in the
-[2026-10-19 amendment](#amendment-2026-10-19-no-bump-managed-pin-lives-in-a-workflow-file)
+[2026-10-19 amendment](#amendment-2026-10-19-no-bump-managed-pin-lives-in-a-workflow-file);
+the update branches are pushed with a GitHub App token, when one is configured, in the
+[2026-12-11 amendment](#amendment-2026-12-11-the-update-branches-are-pushed-with-a-github-app-token)
 
 **Date:** 2026-10-06
 
@@ -92,7 +94,9 @@ finishes, hourly, and on demand. (Corrected in [0009](0009-image-lifecycle.md#me
 `workflow_run` for a run that a `GITHUB_TOKEN` dispatch started, so those two workflows now
 dispatch the merge bot themselves when they finish on a bot branch, and three daily jobs dispatch
 it as a backstop.) It merges every open `dependabot/*` PR by Dependabot and every
-`pin-bump/*` PR by `github-actions[bot]` when all of these hold:
+`pin-bump/*` PR by `github-actions[bot]` (or by the configured GitHub App, see the
+[2026-12-11 amendment](#amendment-2026-12-11-the-update-branches-are-pushed-with-a-github-app-token))
+when all of these hold:
 
 - every commit is the bot's own, by author and committer;
 - `CI result`, `Repository secret scan`, `CodeQL (workflows)` and `Dependency review` each have
@@ -126,7 +130,8 @@ the tree merging them gives (a shared pin that must now reach an image added sin
 leaves their head commit alone.
 
 The workflow uses `GITHUB_TOKEN` only, with `contents`, `pull-requests` and `actions` write and
-`checks` read. It needs no PAT, no app, no ruleset and no auto-merge setting. One limit is
+`checks` read. It needs no PAT, no ruleset and no auto-merge setting, and it never holds the
+GitHub App of the 2026-12-11 amendment (it only reads that App's login). One limit is
 expected but not yet seen either way: `GITHUB_TOKEN` can never hold the `workflows` permission,
 and GitHub may refuse to merge a PR that changes `.github/workflows/*` without it (Dependabot's
 action bumps; the gitleaks and osv-scanner pin bumps no longer touch a workflow file, see the
@@ -506,3 +511,74 @@ gitleaks bump would have failed the same way.
   now rebuilds the rest too.
 - The two workflow steps carry the same few lines of reader; a third tool pinned this way copies
   them.
+
+## Amendment (2026-12-11): the update branches are pushed with a GitHub App token
+
+**Context.** Pin bump and the image lifecycle pushed their branches and opened their PRs with the
+workflow's `GITHUB_TOKEN`. GitHub starts no workflow for what that token does, so both dispatched
+CI by hand (`workflow_dispatch`), and the base branch policy does not count a dispatched run as the
+required check of a pull request. The `pull_request` runs that were started instead were held as
+*action required* for a maintainer to approve, once per head commit, and until someone clicked, the
+merge bot reported "base branch policy" and merged nothing. The approval was a manual step in a
+workflow meant to need none, and a daily rebuild of a branch voided it again.
+
+**Decision.**
+
+- **A GitHub App's installation token pushes and opens PRs, when one is configured.**
+  `pin-bump.yml` and `image-lifecycle.yml` mint it with `actions/create-github-app-token`, pinned
+  to a commit SHA like every action here, in the job that pushes. It is scoped to this repository
+  alone (the action's default when `owner` and `repositories` are unset), to `contents: write` and
+  `pull-requests: write` (Metadata read is implicit), lives for that job and is revoked at its end.
+  What an App token pushes or opens starts workflows like a person's, so the `pull_request`
+  runs of Build and Push and Security start by themselves and are not held for approval.
+- **Nothing is dispatched after a push in that mode.** The branch's CI is the PR's own, started by
+  the push, and a dispatch too would run all of it twice. The scripts
+  take `GH_TOKEN_IS_APP=1` from the workflow and skip it; `GH_TOKEN` is the App token for the push,
+  the PR create and edit, and the label.
+- **The heal is kept, and dispatches in either mode.** A head commit whose required checks never
+  reported is dispatched again by the next run, which pushed nothing: a head pushed with
+  `GITHUB_TOKEN` before the App existed (every open PR on the day this was adopted), a lost
+  dispatch, a cancelled run. That dispatch and the check-run reads use the workflow's own token,
+  passed as `GH_WORKFLOW_TOKEN`, so the App needs neither `actions` nor `checks`.
+- **Fallback, exactly as before.** With the repository variable `BOT_APP_ID` or the secret
+  `BOT_APP_PRIVATE_KEY` empty, no token is minted and the scripts run with `GITHUB_TOKEN` and
+  dispatch after each push. A configured App whose token cannot be minted fails the run before
+  anything is written; it never falls back silently, because a fallback that quietly
+  reintroduces the approval wait would look like a working pipeline.
+- **The merge bot also accepts that App's PRs, and only that App's.** The author of a PR opened
+  with the token is `<app-slug>[bot]` (account type `Bot`), not `github-actions[bot]`. The
+  repository variable `BOT_APP_SLUG` names it; when set, `merge-bot-prs.sh` takes a `pin-bump/*` or
+  `lifecycle/*` PR by that exact login with type `Bot`, next to those by `github-actions[bot]`. No
+  wildcard, no other login, no `dependabot/*` branch, no malformed slug. The two update jobs check
+  that `BOT_APP_SLUG` equals the slug the token action reports, and fail before pushing otherwise,
+  so a typo cannot open PRs nobody merges. `image-lifecycle.sh` applies the same login when it
+  closes a lifecycle PR that is no longer due. The refresh-marker comments stay trusted only from
+  `github-actions[bot]`: the merge bot posts them with its own token, and neither script that
+  uses the App writes one.
+- **Commit identity does not change.** Every commit is still authored and committed as
+  `github-actions[bot]` (`BOT_NAME`, `BOT_EMAIL`), so the foreign-commit guards in the three
+  scripts, which read that email, are unaffected, and so is the rule that a commit by anyone
+  else makes a branch hands-off. Open PRs authored by `github-actions[bot]` keep merging and are
+  updated by the App from the next run on: writing to another bot's PR needs only `pull-requests:
+  write`.
+- **The App is never given `workflows`,** and the existing rule stands that no bump-managed pin
+  lives in a workflow file ([2026-10-19](#amendment-2026-10-19-no-bump-managed-pin-lives-in-a-workflow-file)):
+  a push that changed `.github/workflows/` is refused as before, and `image-lifecycle.sh` still
+  stops before one. Nor is the merge bot given the App: it merges with `GITHUB_TOKEN`, as it did.
+
+**Consequences.**
+
+- Bot PRs run their required checks as `pull_request` runs with no click, so the merge bot's
+  "base branch policy" wait ([pipeline.md](../pipeline.md#automatic-updates)) should not occur for
+  them. If it still does, the App's runs are being held for another reason: look at the PR's
+  Checks tab.
+- One more credential exists: the App's private key, a repository secret read by two jobs that run
+  from `main` only. Its blast radius is this repository's contents and pull requests, for as long
+  as the key is valid; rotate it on the App's page. Setup, verification and rollback (delete the
+  variable or the secret) are in [pipeline.md](../pipeline.md#the-github-app-for-bot-branches).
+- A bump branch gets one CI run per push instead of one dispatch, and its checks are those of a
+  pull request, so `Dependency review` runs as itself and not as the dispatch variant.
+- The PR body says which way CI was started, according to the mode of the run that wrote it.
+
+**Revisit if** GitHub stops holding runs that `GITHUB_TOKEN` starts, or lets the workflow token's
+events trigger workflows; the App and the second token can then go.

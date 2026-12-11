@@ -10,12 +10,29 @@
 # endoflife.date and the upstream registries (Docker Hub, MCR); whatever it
 # cannot read is a warning in the run summary and no action, never a guess.
 #
-# The token is the workflow's own GITHUB_TOKEN; no PAT, no app. A push or PR
-# made with it triggers no workflow, so the script dispatches Build and Push
-# and Security on each lifecycle branch, as pin-bump does. It never changes
-# .github/workflows/ (the token cannot push workflow files, and nothing there
-# depends on which images exist); .github/images.json and
-# .github/dependabot.yml are ordinary files for `contents: write`.
+# Which token pushes and opens the PRs is the same choice as in pin-bump.yml,
+# whose header and docs/adr/0008-self-updating.md (the 2026-12-11 amendment)
+# give the reasons. No PAT, in either case:
+#
+#   A GitHub App installation token, when the App is configured (repository
+#   variable BOT_APP_ID and secret BOT_APP_PRIVATE_KEY, both non-empty; the
+#   variable BOT_APP_SLUG names it for the merge bot). It is minted for this
+#   job only, scoped to this repository and to contents and pull requests
+#   write. A push or PR made with it starts the pull_request workflows by
+#   itself, with no maintainer click, so the script dispatches nothing after a
+#   push.
+#
+#   The workflow's own GITHUB_TOKEN, when it is not. A push or PR made with it
+#   triggers no workflow, so the script dispatches Build and Push and Security
+#   on each lifecycle branch, as pin-bump does.
+#
+# In both modes the heal re-dispatches CI for a head whose checks never
+# reported, with the workflow's own token (the App is not given `actions` or
+# `checks`). The commits stay github-actions[bot]'s. It never changes
+# .github/workflows/ (neither token may push workflow files, the App is not
+# given `workflows`, and nothing there depends on which images exist);
+# .github/images.json and .github/dependabot.yml are ordinary files for
+# `contents: write`. The merge bot keeps GITHUB_TOKEN, never the App.
 #
 # Package visibility needs no step here: a package first published from this
 # repository comes out public, and the publish checks that it can be pulled
@@ -57,10 +74,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write       # push the lifecycle/* branches
-      pull-requests: write  # open and edit the PRs
-      actions: write        # `gh workflow run` on each lifecycle branch
+      contents: write       # push the lifecycle/* branches (GITHUB_TOKEN fallback)
+      pull-requests: write  # open and edit the PRs (GITHUB_TOKEN fallback)
+      actions: write        # `gh workflow run` on a lifecycle branch: the fallback, and the heal
       checks: read          # whether CI ever reported on an existing lifecycle PR
+    env:
+      # Whether the App is configured. Decided here, because a step's `if`
+      # cannot read `secrets`; only this boolean reaches the environment.
+      BOT_APP_CONFIGURED: ${{ vars.BOT_APP_ID != '' && secrets.BOT_APP_PRIVATE_KEY != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,11 +92,51 @@ jobs:
           # from its environment at call time (zizmor: artipacked).
           persist-credentials: false
 
+      # The App's installation token, for the push and the PRs. No `owner` or
+      # `repositories`: the action then scopes it to this repository only.
+      # Only the two permissions the script uses (Metadata read comes with
+      # every token): not `workflows`, `actions` or `checks`. It is masked,
+      # and the action revokes it when the job ends. A failure here fails the
+      # job: a configured App that cannot mint is a setup error to see, not
+      # a reason to quietly go back to a token whose runs wait for approval.
+      - name: Create GitHub App token
+        id: app-token
+        if: ${{ env.BOT_APP_CONFIGURED == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The merge bot only takes PRs by the login BOT_APP_SLUG names. A slug
+      # that does not match this App would open PRs it never merges, so stop
+      # before the first push.
+      - name: Check BOT_APP_SLUG names this App
+        if: ${{ steps.app-token.outcome == 'success' }}
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          CONFIGURED_SLUG: ${{ vars.BOT_APP_SLUG }}
+        run: |
+          if [ "$CONFIGURED_SLUG" != "$APP_SLUG" ]; then
+            echo "::error::set the repository variable BOT_APP_SLUG to '$APP_SLUG' (this App's slug): the merge bot merges only PRs by the login it names"
+            exit 1
+          fi
+
       # No pipe on the script's line: the default shell is `bash -e {0}`,
       # errexit without pipefail. The script writes the job summary itself.
       - name: Open or refresh pull requests
         env:
-          GH_TOKEN: ${{ github.token }}
+          # The App's token when one was minted (pushes and PRs made with it
+          # start CI by themselves), else the workflow's own.
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          # The workflow's own token, for `gh workflow run` and the check-run
+          # reads, which the App token is not given the permission for.
+          GH_WORKFLOW_TOKEN: ${{ github.token }}
+          # Tells the script nothing needs dispatching after a push.
+          GH_TOKEN_IS_APP: ${{ steps.app-token.outcome == 'success' && '1' || '' }}
+          # The App's login, so the script recognises its own open PRs.
+          BOT_APP_SLUG: ${{ vars.BOT_APP_SLUG }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./scripts/image-lifecycle.sh prs

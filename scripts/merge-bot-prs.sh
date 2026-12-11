@@ -26,6 +26,13 @@
 #                   an image added, deprecated or retired). Same rules as
 #                   pin-bump/* throughout: the script rebuilds its branch
 #                   from main, and every commit on it must be the bot's own.
+# A pin-bump/* or lifecycle/* PR is also a candidate when it was opened by the
+# one GitHub App configured in BOT_APP_SLUG ("<slug>[bot]", account type Bot):
+# pin-bump.yml and image-lifecycle.yml push and open PRs with that App's token
+# when it is set up, so that CI starts without a maintainer's click. Only that
+# exact login, only on those two branch prefixes, only when configured; a
+# Dependabot PR is never accepted from it. The commit rules below do not
+# change: the commits are still github-actions[bot]'s, by author and committer.
 # Every other open PR is counted and left alone.
 #
 # For each candidate, in order:
@@ -93,7 +100,9 @@
 # (which head, against which main), and the commit check in step 2 must be
 # able to tell the merge commit update-branch made from one anybody else made.
 # A comment holds both, and its author is recorded by GitHub, so only a
-# comment by github-actions[bot] counts as a marker. A label could hold
+# comment by github-actions[bot] counts as a marker -- this workflow's own
+# token, which posts them, and no one else's: the App is not trusted here, since
+# the scripts that push with it write no marker comment. A label could hold
 # neither. Being written BEFORE the update, it also bounds retries: a refresh
 # that fails is not attempted again until main moves.
 #
@@ -106,6 +115,11 @@
 #   GITHUB_REPOSITORY  owner/repo (required)
 #   GH_TOKEN           for gh
 #   BASE_BRANCH        default main
+#   BOT_APP_SLUG       optional: the slug of the GitHub App that pin-bump.yml
+#                      and image-lifecycle.yml push with (repository variable
+#                      BOT_APP_SLUG), without "[bot]". Its PRs on pin-bump/*
+#                      and lifecycle/* are accepted next to github-actions[bot]'s.
+#                      Empty or not a bare slug: only github-actions[bot]
 #   DRY_RUN=1          read everything, print every write instead of making it
 #   RUN_URL            linked from the marker comment
 #   MERGE_BOT_GH_STUB  directory of canned answers for the read-only queries
@@ -772,6 +786,20 @@ if [ "${1:-}" = --one-pr ]; then
   exit $?
 fi
 
+# The one App login accepted besides github-actions[bot], or empty. A slug is
+# letters, digits and hyphens, so a typo, a "[bot]" suffix or a wildcard
+# configures nothing -- it never widens who is trusted -- and its text is not
+# echoed (a repository variable must not reach a workflow command).
+app_login=""
+if [ -n "${BOT_APP_SLUG:-}" ]; then
+  if [[ "$BOT_APP_SLUG" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then
+    app_login="${BOT_APP_SLUG}[bot]"
+  else
+    log "warning: BOT_APP_SLUG is not a bare GitHub App slug (letters, digits, hyphens); ignored, only $GHA_LOGIN is accepted"
+    [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::BOT_APP_SLUG is not a bare GitHub App slug; ignored, only $GHA_LOGIN is accepted"
+  fi
+fi
+
 [ -n "$repo" ] || die "GITHUB_REPOSITORY is required"
 if [ -z "$stub" ]; then command -v gh >/dev/null || die "gh not found"; fi
 command -v jq >/dev/null || die "jq not found"
@@ -804,10 +832,15 @@ if [ "$rc" -ne 0 ] || ! jq -sc '
   exit 1
 fi
 
-candidates=$(jq -r --arg repo "$repo" --arg dep "$DEP_LOGIN" --arg gha "$GHA_LOGIN" '
+# The App's PRs need the Bot account type as well as the login, and only on the
+# two branch prefixes the scripts push; github-actions[bot] is accepted as it
+# always was.
+candidates=$(jq -r --arg repo "$repo" --arg dep "$DEP_LOGIN" --arg gha "$GHA_LOGIN" --arg app "$app_login" '
   .[] | select((.head.repo.full_name // "") == $repo
                and ((.user.login == $dep and (.head.ref | startswith("dependabot/")))
-                    or (.user.login == $gha and (.head.ref | startswith("pin-bump/") or startswith("lifecycle/")))))
+                    or (.user.login == $gha and (.head.ref | startswith("pin-bump/") or startswith("lifecycle/")))
+                    or ($app != "" and .user.login == $app and .user.type == "Bot"
+                        and (.head.ref | startswith("pin-bump/") or startswith("lifecycle/")))))
   | .number' "$work/prs.json" | sort -n)
 others=$(( $(jq length "$work/prs.json") - $(printf '%s' "$candidates" | grep -c . || true) ))
 

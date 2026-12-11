@@ -44,14 +44,29 @@
 #
 # `prs` turns each action into a pull request on lifecycle/<action>-<image>,
 # the way scripts/pin-bump-prs.sh does for pins: rebuilt from main, one commit
-# by github-actions[bot], pushed with a lease, CI dispatched on the branch,
+# by github-actions[bot], pushed with a lease, CI started on the branch (by the
+# push itself with a GitHub App token, by a dispatch with the workflow token),
 # healed on a re-run, never pushed over a commit someone else made, never
 # reopened once closed. merge-bot-prs.sh merges it when green. It never
 # touches .github/workflows/.
 #
 # Environment:
 #   GITHUB_REPOSITORY  owner/repo (prs)
-#   GH_TOKEN           for gh, and git push via a credential helper (prs)
+#   GH_TOKEN           for gh, and git push via a credential helper (prs): the
+#                      workflow's own GITHUB_TOKEN, or a GitHub App installation
+#                      token (contents and pull requests write)
+#   GH_TOKEN_IS_APP=1  prs: GH_TOKEN is an App token, so what it pushes and opens
+#                      starts workflows by itself and CI is not dispatched after
+#                      a push, only to heal a head with no checks. Empty (the
+#                      fallback): GH_TOKEN is the workflow token, pushes start
+#                      nothing, and CI is dispatched after every push
+#   GH_WORKFLOW_TOKEN  prs: the workflow's own GITHUB_TOKEN, for what an App
+#                      token is not given the permission for: `gh workflow run`
+#                      (actions: write) and the check-run reads (checks: read).
+#                      Default: GH_TOKEN
+#   BOT_APP_SLUG       prs: the App's slug, without "[bot]": its open
+#                      lifecycle/* PRs count as this workflow's own, next to
+#                      github-actions[bot]'s, when closing what is no longer due
 #   BASE_BRANCH        default main
 #   DRY_RUN=1          prs: make the branches locally, print every push, PR
 #                      write and dispatch instead of making it
@@ -102,6 +117,7 @@ base=${BASE_BRANCH:-main}
 dry=${DRY_RUN:-}
 stub=${LIFECYCLE_GH_STUB:-}
 repo=${GITHUB_REPOSITORY:-}
+app=${GH_TOKEN_IS_APP:-}
 
 # Every message is made one line that the runner cannot read as a workflow
 # command, whatever text it carries. Much of it comes from outside --
@@ -972,6 +988,13 @@ run() {
   "$@"
 }
 local_run() { printf '+' >&2; printf ' %q' "$@" >&2; printf '\n' >&2; "$@"; }
+# Run a command with the workflow's own token as GH_TOKEN, when one was given
+# (see GH_WORKFLOW_TOKEN): the App token cannot dispatch or read check runs.
+with_workflow_token() {
+  if [ -n "${GH_WORKFLOW_TOKEN:-}" ]; then GH_TOKEN=$GH_WORKFLOW_TOKEN "$@"; else "$@"; fi
+}
+# `run` with that token. A dry run prints the command, never the token.
+run_workflow() { if [ -n "$dry" ]; then run "$@"; else with_workflow_token "$@"; fi; }
 gh_read() {
   local name="$1"; shift
   if [ -n "$stub" ]; then
@@ -1091,8 +1114,9 @@ one_action() { # ACTION-JSON
     if [ "$tried" = "$today" ] || ! rebuild "$today"; then note="${note}${behind:+behind $base; }$why"; row error "none"; return 1; fi
   fi
   note="${note}${behind:+rebuilt because the branch was behind $base. }"
-  # GITHUB_TOKEN may not push workflow files, and nothing here should change
-  # them: stop rather than push a branch that is refused or, worse, accepted.
+  # Neither token may push workflow files (GITHUB_TOKEN never can; the App is
+  # not granted `workflows`), and nothing here should change them: stop rather
+  # than push a branch that is refused or, worse, accepted.
   if git -C "$wt" diff --cached --name-only | grep -q '^\.github/workflows/'; then
     note="${note}the edit touched .github/workflows/, which this workflow never changes"; row error none; return 1
   fi
@@ -1126,14 +1150,20 @@ one_action() { # ACTION-JSON
     pr_url=$(gh pr create --repo "$repo" --base "$base" --head "$branch" --title "$title" --body-file "$body")
     result_action="opened"
   fi
-  dispatch build-and-push.yml security.yml
+  if [ -n "$app" ]; then
+    # The push (and `gh pr create`, for a new PR) started the pull_request
+    # workflows. Dispatching as well would run all of CI twice.
+    result_action="$result_action, CI started by the push"
+  else
+    dispatch build-and-push.yml security.yml
+  fi
   finish
 }
 
 dispatch() { # WORKFLOW...
   local wf rc
   for wf in "$@"; do
-    rc=0; run gh workflow run "$wf" --repo "$repo" --ref "$branch" || rc=$?
+    rc=0; run_workflow gh workflow run "$wf" --repo "$repo" --ref "$branch" || rc=$?
     if [ "$rc" -eq 0 ]; then result_action="$result_action, $wf dispatched"
     else errors="${errors}gh workflow run $wf failed (exit $rc). "; fi
   done
@@ -1144,7 +1174,7 @@ ci_missing() { # SHA
     c=${pair%%|*}; wf=${pair#*|}
     case " $missing " in *" $wf "*) continue ;; esac
     rc=0
-    out=$(gh_read "checks-$slug" api "repos/$repo/commits/$sha/check-runs?check_name=$(jq -rn --arg c "$c" '$c | @uri')&per_page=100") || rc=$?
+    out=$(with_workflow_token gh_read "checks-$slug" api "repos/$repo/commits/$sha/check-runs?check_name=$(jq -rn --arg c "$c" '$c | @uri')&per_page=100") || rc=$?
     if [ "$rc" -ne 0 ] || ! jq -e '.check_runs | type == "array"' <<<"$out" >/dev/null 2>&1; then return 1; fi
     jq -e --arg c "$c" 'any(.check_runs[]; .name == $c and .conclusion != "cancelled")' <<<"$out" >/dev/null || missing="$missing $wf"
   done
@@ -1258,8 +1288,14 @@ pr_body() { # ACTION-JSON WORKTREE
   esac
   echo
   echo "This PR **merges itself** (squash) once all four required checks pass on its head commit. It will not merge"
-  echo "red. Add the \`hold\` label to stop it. CI was started by dispatching *Build and Push to GHCR* and *Security* on"
-  echo "this branch, since a push made with the workflow token triggers no workflow."
+  if [ -n "$app" ]; then
+    echo "red. Add the \`hold\` label to stop it. CI starts by itself: this branch was pushed and this PR opened with a"
+    echo "short-lived GitHub App token, not the workflow token, so the pull_request workflows run as for any pull"
+    echo "request, with no approval to click (docs/pipeline.md, *Automatic updates*)."
+  else
+    echo "red. Add the \`hold\` label to stop it. CI was started by dispatching *Build and Push to GHCR* and *Security* on"
+    echo "this branch, since a push made with the workflow token triggers no workflow."
+  fi
   echo
   echo "Please do not use *Update branch* here: the daily run rebuilds a branch that fell behind \`$base\` and no"
   echo "longer merges cleanly itself, and never pushes over a commit it did not make."
@@ -1280,10 +1316,14 @@ pr_body() { # ACTION-JSON WORKTREE
 # with someone else's commits is left to them, with a warning.
 close_stale() {
   local prs n ref action img fam f a body reason emails foreign rc label_ok=""
+  # This workflow's own PRs are opened by github-actions[bot], or by the one
+  # GitHub App it pushes with when that is configured (a Bot account).
   rc=0; prs=$(gh_read open-prs api --paginate "repos/$repo/pulls?state=open&base=$base&per_page=100") || rc=$?
-  if [ "$rc" -ne 0 ] || ! prs=$(jq -sc --arg repo "$repo" '
+  if [ "$rc" -ne 0 ] || ! prs=$(jq -sc --arg repo "$repo" --arg app "$APP_LOGIN" '
         if all(.[]; type == "array") then add // [] else error("not arrays") end
-        | [.[] | select((.head.repo.full_name // "") == $repo and .user.login == "github-actions[bot]"
+        | [.[] | select((.head.repo.full_name // "") == $repo
+                        and (.user.login == "github-actions[bot]"
+                             or ($app != "" and .user.login == $app and .user.type == "Bot"))
                         and (.head.ref | startswith("lifecycle/")))]' <<<"$prs" 2>/dev/null); then
     warn "could not list the open pull requests (exit $rc), so no stale lifecycle pull request was looked for"
     return 0
@@ -1355,6 +1395,14 @@ prs() {
   WARNINGS="$work/warnings.txt"; : > "$WARNINGS"
   NOTICES="$work/notices.txt"; : > "$NOTICES"
   export work RESULTS WARNINGS NOTICES
+
+  # The App login close_stale accepts, from BOT_APP_SLUG: a bare slug or nothing.
+  # A typo or a wildcard configures nothing, and is not echoed.
+  APP_LOGIN=""
+  if [ -n "${BOT_APP_SLUG:-}" ]; then
+    if [[ "$BOT_APP_SLUG" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then APP_LOGIN="${BOT_APP_SLUG}[bot]"
+    else warn "BOT_APP_SLUG is not a bare GitHub App slug (letters, digits, hyphens); ignored, so only github-actions[bot]'s pull requests are looked at when closing what is no longer due"; fi
+  fi
 
   local_run git_net fetch --quiet --no-tags --prune origin \
     "+refs/heads/$base:refs/remotes/origin/$base" "+refs/heads/lifecycle/*:refs/remotes/origin/lifecycle/*"

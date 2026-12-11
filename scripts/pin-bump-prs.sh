@@ -7,9 +7,13 @@
 #   1. branch `pin-bump/<unit>`, rebuilt from the base branch every time;
 #   2. scripts/bump-pins.sh rewrites the version and its vendor checksums there;
 #   3. one commit by github-actions[bot], pushed, and one PR opened or updated;
-#   4. CI dispatched on the branch -- pushes made with the workflow token do not
-#      trigger workflows, but a workflow_dispatch does, and its check runs land
-#      on the branch head, which is what the required checks look at;
+#   4. CI started on the branch. With a GitHub App token (GH_TOKEN_IS_APP=1,
+#      below) the push and the PR start the pull_request workflows by
+#      themselves, like anyone's, and nothing is dispatched. With the workflow
+#      token (the fallback, when no App is configured) pushes trigger no
+#      workflow, but a workflow_dispatch does, so CI is dispatched, and its
+#      check runs land on the branch head, which is what the required checks
+#      look at;
 #   5. a `review` bump (no vendor checksum, no vendor release date, or a
 #      major version) gets the `needs-review` label, as information.
 # And one more, `signing-keys`, when a vendor has renewed or added to one of
@@ -48,7 +52,9 @@
 # author or by committer -- is never touched: a human is working on it. An
 # open PR already targeting the same version is not rebuilt, but it is healed:
 # CI is dispatched again if its required checks never reported on the branch
-# head. So is a branch that fell behind the base and merges cleanly, but only
+# head, in either token mode (nothing was pushed in this run, so a missing
+# check means nothing started: a head pushed with the workflow token before the
+# App existed, or a dispatch that failed). So is a branch that fell behind the base and merges cleanly, but only
 # when the bump, run again on the base as it is now, gives exactly the tree
 # that merge gives: a new head commit would void the maintainer's approval of
 # the bot's workflow runs, but a clean textual merge is not enough -- a shared
@@ -68,7 +74,18 @@
 #   GITHUB_REPOSITORY owner/repo (required)
 #   GH_TOKEN          for gh, and for git push/fetch via a credential helper
 #                     that reads it from the environment at call time, so the
-#                     token is never written to .git/config or the command line
+#                     token is never written to .git/config or the command line.
+#                     The workflow's own GITHUB_TOKEN, or a GitHub App
+#                     installation token (contents and pull requests write)
+#   GH_TOKEN_IS_APP=1 GH_TOKEN is an App installation token: what it pushes and
+#                     opens starts workflows by itself, so CI is not dispatched
+#                     after a push, only to heal a head with no checks. Empty
+#                     (the fallback): GH_TOKEN is the workflow token, pushes
+#                     start nothing, and CI is dispatched after every push
+#   GH_WORKFLOW_TOKEN the workflow's own GITHUB_TOKEN, for the two calls an App
+#                     token is not given the permission for: `gh workflow run`
+#                     (actions: write) and the check-run reads (checks: read).
+#                     Default: GH_TOKEN
 #   BASE_BRANCH       default main
 #   RUN_URL           linked from each PR body
 #   DRY_RUN=1         run the local steps (worktree, bump, commit) and print --
@@ -103,6 +120,7 @@ readonly CHECK_WORKFLOWS=("CI result|build-and-push.yml" "Repository secret scan
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 base=${BASE_BRANCH:-main}
 dry=${DRY_RUN:-}
+app=${GH_TOKEN_IS_APP:-}
 stub=${PIN_BUMP_GH_STUB:-}
 repo=${GITHUB_REPOSITORY:-}
 today=${PIN_BUMP_TODAY:-$(date -u +%Y-%m-%d)}
@@ -139,6 +157,14 @@ run() {
 # Local, reversible steps: always run, and echoed so a dry run shows the whole
 # sequence.
 local_run() { printf '+' >&2; printf ' %q' "$@" >&2; printf '\n' >&2; "$@"; }
+
+# Run a command with the workflow's own token as GH_TOKEN, when one was given
+# (see GH_WORKFLOW_TOKEN): the App token cannot dispatch or read check runs.
+with_workflow_token() {
+  if [ -n "${GH_WORKFLOW_TOKEN:-}" ]; then GH_TOKEN=$GH_WORKFLOW_TOKEN "$@"; else "$@"; fi
+}
+# `run` with that token. A dry run prints the command, never the token.
+run_workflow() { if [ -n "$dry" ]; then run "$@"; else with_workflow_token "$@"; fi; }
 
 # Read-only GitHub queries, answerable from a stub directory.
 gh_read() {
@@ -419,9 +445,15 @@ one_unit() {
       echo "the newer one follows after this merges."
     fi
     echo
-    echo "CI was started by dispatching *Build and Push to GHCR* and *Security* on this branch, since a push"
-    echo "made with the workflow token triggers no workflow. The dispatched build is planned like a pull"
-    echo "request: it builds the images this bump touches (docs/adr/0008-self-updating.md)."
+    if [ -n "$app" ]; then
+      echo "CI starts by itself: this branch was pushed and this PR opened with a short-lived GitHub App token,"
+      echo "not the workflow token, so the pull_request workflows run as for any pull request, with no approval"
+      echo "to click (docs/pipeline.md, *Automatic updates*)."
+    else
+      echo "CI was started by dispatching *Build and Push to GHCR* and *Security* on this branch, since a push"
+      echo "made with the workflow token triggers no workflow. The dispatched build is planned like a pull"
+      echo "request: it builds the images this bump touches (docs/adr/0008-self-updating.md)."
+    fi
     echo
     echo "Please do not use *Update branch* here: the daily run keeps a branch that fell behind \`$base\` only when"
     echo "a fresh bump on \`$base\` gives exactly the tree merging it would, and rebuilds it otherwise (a conflict, or"
@@ -470,7 +502,13 @@ one_unit() {
   fi
   [ "$class" = auto ] || action="$action, first seen $seen (merges from $eligible)"
 
-  dispatch build-and-push.yml security.yml
+  if [ -n "$app" ]; then
+    # The push (and `gh pr create`, for a new PR) started the pull_request
+    # workflows. Dispatching as well would run all of CI twice.
+    action="$action, CI started by the push"
+  else
+    dispatch build-and-push.yml security.yml
+  fi
 
   # The label is information only: merge-bot-prs.sh merges `auto` and
   # `review` bumps alike once green. A failure to set or clear it costs
@@ -498,14 +536,15 @@ one_unit() {
 # The helpers below run inside one_unit and share its locals (unit, branch,
 # pr_num, class, action, note, errors) through bash's dynamic scoping.
 
-# Start CI on the branch. A failed dispatch is the unit's error, not a
+# Start CI on the branch (the fallback after a push, and the heal in either
+# mode), with the workflow's own token. A failed dispatch is the unit's error, not a
 # warning: the PR would wait for checks that never start. The other workflow
 # is still dispatched, and the rest of the unit still runs; the next run's
 # heal re-dispatches whatever never reported.
 dispatch() { # WORKFLOW...
   local wf rc
   for wf in "$@"; do
-    rc=0; run gh workflow run "$wf" --repo "$repo" --ref "$branch" || rc=$?
+    rc=0; run_workflow gh workflow run "$wf" --repo "$repo" --ref "$branch" || rc=$?
     if [ "$rc" -eq 0 ]; then
       action="$action, $wf dispatched"
     else
@@ -526,7 +565,7 @@ ci_missing() { # SHA
     c=${pair%%|*}; wf=${pair#*|}
     case " $missing " in *" $wf "*) continue ;; esac
     rc=0
-    out=$(gh_read "checks-$unit" api \
+    out=$(with_workflow_token gh_read "checks-$unit" api \
       "repos/$repo/commits/$sha/check-runs?check_name=$(jq -rn --arg c "$c" '$c | @uri')&per_page=100") || rc=$?
     if [ "$rc" -ne 0 ] || ! jq -e '.check_runs | type == "array"' <<<"$out" >/dev/null 2>&1; then
       log "could not read the check runs on $sha (exit $rc)"

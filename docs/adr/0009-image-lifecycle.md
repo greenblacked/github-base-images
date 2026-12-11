@@ -33,7 +33,9 @@ A daily workflow, [image-lifecycle.yml](../../.github/workflows/image-lifecycle.
 [scripts/image-lifecycle.sh](../../scripts/image-lifecycle.sh) and opens one pull request per
 action due. Each merges itself when green, through the merge bot of
 [0008](0008-self-updating.md), which now also takes `lifecycle/*` branches by
-`github-actions[bot]`, under the same rules as `pin-bump/*`.
+`github-actions[bot]` (or by the GitHub App, when one is configured:
+[0008, 2026-12-11](0008-self-updating.md#amendment-2026-12-11-the-update-branches-are-pushed-with-a-github-app-token)),
+under the same rules as `pin-bump/*`.
 
 **Which images.** The versioned runtime images: Python, Node.js, PHP, Ruby, Java (Temurin) and
 .NET. A table in the script maps each family to its endoflife.date product and its upstream tag

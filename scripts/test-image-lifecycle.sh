@@ -37,6 +37,8 @@ check() {
 TODAY=2030-06-01
 day() { jq -rn --arg d "$TODAY" --argjson n "$1" '$d + "T00:00:00Z" | fromdateiso8601 + $n * 86400 | strftime("%Y-%m-%d")'; }
 unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY DRY_RUN BASE_BRANCH LIFECYCLE_GH_STUB LIFECYCLE_RESULTS
+# A run's token mode comes from the workflow, never from the caller's shell.
+unset GH_TOKEN GH_TOKEN_IS_APP GH_WORKFLOW_TOKEN BOT_APP_SLUG
 
 # --- the base tree --------------------------------------------------------------
 base="$work/base"; mkdir -p "$base"
@@ -475,6 +477,8 @@ mkdir -p "$work/bin"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
+# And which token each call carried, as "<first two words>|<GH_TOKEN>".
+printf '%s|%s\n' "$1 $2" "${GH_TOKEN:-}" >> "$FAKE_GH_LOG.tok"
 prev=""
 for a in "$@"; do [ "$prev" = --body-file ] && cp "$a" "$FAKE_GH_LOG.body"; prev="$a"; done
 if [ -n "${FAKE_GH_FAIL:-}" ] && printf '%s\n' "$*" | grep -qE "$FAKE_GH_FAIL"; then
@@ -524,11 +528,12 @@ pr_stub() {
        body: ("text\n<!-- image-lifecycle: action=" + $a + " image=" + $i + " key=" + $k + " -->")}
       + (if $l == null then {} else {labels: $l} end)]' > "$stub/pr-${1//\//_}.json"
 }
-# open_pr NUMBER BRANCH [LOGIN] -- one more open PR in `GET pulls?state=open`.
+# open_pr NUMBER BRANCH [LOGIN [TYPE]] -- one more open PR in `GET pulls?state=open`.
+# Without a TYPE the user has none, as the older cases had it.
 open_pr() {
   [ -f "$stub/open-prs.json" ] || echo '[]' > "$stub/open-prs.json"
-  jq --argjson n "$1" --arg r "$2" --arg u "${3:-github-actions[bot]}" \
-    '. + [{number: $n, user: {login: $u}, head: {ref: $r, repo: {full_name: "o/r"}}}]' "$stub/open-prs.json" > "$stub/o.tmp" && mv "$stub/o.tmp" "$stub/open-prs.json"
+  jq --argjson n "$1" --arg r "$2" --arg u "${3:-github-actions[bot]}" --arg t "${4:-}" \
+    '. + [{number: $n, user: ({login: $u} + (if $t == "" then {} else {type: $t} end)), head: {ref: $r, repo: {full_name: "o/r"}}}]' "$stub/open-prs.json" > "$stub/o.tmp" && mv "$stub/o.tmp" "$stub/open-prs.json"
 }
 # seed_branch BRANCH AUTHOR-EMAIL -- a one-commit branch on origin.
 seed_branch() {
@@ -897,6 +902,89 @@ run_prs
 check "exit 0" [ "$rc" -eq 0 ]
 check "none of them closed" not_logged '^pr close'
 check "  the unmanaged one is a warning" grep -q '#604 (lifecycle/retire-ci-go): not a lifecycle change this script makes' "$out"
+
+# --- the GitHub App token (image-lifecycle.yml mints it and sets GH_TOKEN_IS_APP=1) --
+# With it, a push and a PR start the pull_request workflows by themselves, so
+# nothing is dispatched after one. The workflow's own token is kept for what the
+# App is not granted: dispatching, and reading check runs. Every `scenario`
+# starts a fresh log, and a fresh token log beside it.
+tok_of() { grep -F "$1|" "$log.tok" | cut -d'|' -f2 | sort -u | paste -sd, - || true; } # CALL -> the tokens it carried
+app_env() { export GH_TOKEN=app-secret GH_WORKFLOW_TOKEN=wf-secret GH_TOKEN_IS_APP=1; }
+app_off() { unset GH_TOKEN GH_WORKFLOW_TOKEN GH_TOKEN_IS_APP; }
+
+echo "prs 15: App token -> pushed and opened with it, CI not dispatched"
+fixtures r15; py_ga; scenario r15
+app_env; run_prs; app_off
+check "exit 0, ok" [ "$rc:$(rrow "$PY_IMG" status)" = "0:ok" ]
+check "  the row says CI started by the push" [ "$(rrow "$PY_IMG" did)" = "opened, CI started by the push" ]
+check "the PR was created with the App token" [ "$(tok_of 'pr create')" = app-secret ]
+check "  the branch is on origin, still the bot's own commit" \
+  [ "$(git -C "$origin" log -1 --format='%ae %ce' "$BR")" = "$BOT $BOT" ]
+check "nothing dispatched: the push starts CI, and a dispatch too would run it twice" not_logged '^workflow run'
+check "the body says CI starts by itself, not by dispatch" \
+  bash -c "grep -q 'CI starts by itself' '$log.body' && ! grep -q 'dispatching' '$log.body'"
+check "  and still records the action for the next run" grep -qxF "<!-- image-lifecycle: action=add image=$PY_IMG key=python:$PY-slim-trixie -->" "$log.body"
+
+echo "prs 16: App token -> the heal still dispatches CI that never reported, with the workflow token"
+sha=$(head_of "$BR")
+pr_stub "$BR" 501 OPEN "python:$PY-slim-trixie" add "$PY_IMG"
+echo '{"total_count":1,"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-${BR//\//_}.json"
+: > "$log"; rm -f "$log.tok"
+app_env; run_prs; app_off
+check "exit 0, unchanged" [ "$rc:$(rrow "$PY_IMG" status)" = "0:unchanged" ]
+check "only security.yml dispatched" [ "$(grep '^workflow run' "$log")" = "workflow run security.yml --repo o/r --ref $BR" ]
+check "  with the workflow's token: the App is not given actions: write" [ "$(tok_of 'workflow run')" = wf-secret ]
+check "the branch was not pushed, the PR not edited" bash -c "[ '$(head_of "$BR")' = '$sha' ] && ! grep -qE '^pr (edit|create)' '$log'"
+printf '%s' "$CHECKS_ALL" > "$stub/checks-${BR//\//_}.json"
+: > "$log"; app_env; run_prs; app_off
+check "checks present: no write at all" not_logged '.'
+
+echo "prs 17: no App -> dispatched after the push as before, with the workflow token when one is given"
+fixtures r17; py_ga; scenario r17
+export GH_TOKEN=gha-secret GH_WORKFLOW_TOKEN=wf-secret
+run_prs
+app_off
+check "exit 0, ok, both workflows dispatched" bash -c "[ '$rc' = 0 ] && [ \"\$(grep -c '^workflow run' '$log')\" -eq 2 ]"
+check "  the row says so" [ "$(rrow "$PY_IMG" did)" = "opened, build-and-push.yml dispatched, security.yml dispatched" ]
+check "  dispatched with the workflow token" [ "$(tok_of 'workflow run')" = wf-secret ]
+check "  and the PR created with GH_TOKEN" [ "$(tok_of 'pr create')" = gha-secret ]
+check "the body says CI was dispatched" grep -q 'CI was started by dispatching' "$log.body"
+
+echo "prs 18: App token, dry run -> no token printed, no dispatch"
+fixtures r18; py_ga; scenario r18
+app_env; DRY_RUN=1 run_prs; app_off
+check "exit 0" [ "$rc" -eq 0 ]
+check "no secret in the output" bash -c "! grep -q 'app-secret\|wf-secret' '$out'"
+check "no dispatch is printed, since none would be made" bash -c "! grep -q 'workflow run' '$out'"
+
+echo "prs 19: closing what is no longer due also covers the configured App's PRs, and only its"
+# The setup of prs 11: a retirement PR is open for a change that is no longer due.
+stale_scenario() { # NAME -- main as in prs 11, the retirement branch on origin
+  fixtures "$1"; set_rel nodejs "$OLD_NODE_CYC" eolFrom "\"$(day 200)\""; scenario "$1" moved
+  seed_branch "$RT" "$BOT"
+  echo '[{"name":"lifecycle-superseded"}]' > "$stub/labels.json"
+}
+stale_scenario r19a; open_pr 610 "$RT" 'my-app[bot]' Bot
+BOT_APP_SLUG=my-app run_prs
+check "the App's PR is closed as no longer due (labelled first, branch deleted)" \
+  bash -c "grep -qxF 'pr edit 610 --repo o/r --add-label lifecycle-superseded' '$log' && grep -q '^pr close 610 .* --delete-branch\$' '$log'"
+stale_scenario r19b; open_pr 611 "$RT" 'my-app[bot]' Bot
+run_prs
+check "App not configured (BOT_APP_SLUG empty): its PR is not looked at" not_logged '^pr (close|edit) 611 '
+stale_scenario r19c; open_pr 612 "$RT" 'other-app[bot]' Bot
+BOT_APP_SLUG=my-app run_prs
+check "another App's login is not accepted" not_logged '^pr (close|edit) 612 '
+stale_scenario r19d; open_pr 613 "$RT" 'my-app[bot]' User
+BOT_APP_SLUG=my-app run_prs
+check "the configured login with the account type User is not accepted" not_logged '^pr (close|edit) 613 '
+stale_scenario r19e; open_pr 614 "$RT" 'my-app[bot]' Bot; open_pr 615 "lifecycle/retire-ci-go" 'my-app[bot]' Bot
+BOT_APP_SLUG='my-app[bot]' run_prs
+check "a slug with [bot] is invalid: ignored, so nothing of the App's is closed" not_logged '^pr (close|edit) 61[45] '
+check "  and the summary says the variable was ignored, without printing it" \
+  bash -c "grep -q 'BOT_APP_SLUG is not a bare GitHub App slug' '$out' && [ \"\$(grep -c 'my-app' '$out')\" -eq 0 ]"
+stale_scenario r19f; open_pr 616 "$RT"
+BOT_APP_SLUG=my-app run_prs
+check "github-actions[bot]'s PR is still closed with an App configured" grep -q '^pr close 616 ' "$log"
 
 echo
 echo "$pass passed, $failures failed"

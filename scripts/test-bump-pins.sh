@@ -1654,12 +1654,16 @@ check "  and the bump reads the suite and component the Dockerfile installs from
 # the writes instead of making them, so it could not show a write failing.
 prs="$here/pin-bump-prs.sh"
 BOT='41898282+github-actions[bot]@users.noreply.github.com'
+# A run's token mode comes from the workflow, never from the caller's shell.
+unset GH_TOKEN GH_TOKEN_IS_APP GH_WORKFLOW_TOKEN
 mkdir -p "$work/bin"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # The fake: log the call, keep any --body-file, refuse what FAKE_GH_FAIL
 # matches, answer `pr create` with a URL, and run FAKE_GH_HOOK once.
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
+# And which token each call carried, as "<first two words>|<GH_TOKEN>".
+printf '%s|%s\n' "$1 $2" "${GH_TOKEN:-}" >> "$FAKE_GH_LOG.tok"
 prev=""
 for a in "$@"; do [ "$prev" = --body-file ] && cp "$a" "$FAKE_GH_LOG.body"; prev="$a"; done
 if [ -n "${FAKE_GH_HOOK:-}" ] && [ ! -e "$FAKE_GH_LOG.hooked" ]; then
@@ -2215,6 +2219,87 @@ check "  the note says which dispatch failed" \
 check "  its other workflow was still dispatched" logged "workflow run security.yml --repo o/r --ref pin-bump/kubectl"
 expect_row trivy status ok
 check "the unit after it was fully processed" logged "workflow run security.yml --repo o/r --ref pin-bump/trivy"
+
+# --- the GitHub App token (pin-bump.yml mints it and sets GH_TOKEN_IS_APP=1) ------
+# With it, a push and a PR start the pull_request workflows by themselves, so
+# nothing is dispatched after one. The workflow's own token is kept for what the
+# App is not granted: dispatching, and reading check runs. Every `scenario` starts
+# a fresh log, and a fresh token log beside it.
+tok_of() { grep -F "$1|" "$log.tok" | cut -d'|' -f2 | sort -u | paste -sd, - || true; } # CALL -> the tokens it carried
+app_env() { export GH_TOKEN=app-secret GH_WORKFLOW_TOKEN=wf-secret GH_TOKEN_IS_APP=1; }
+app_off() { unset GH_TOKEN GH_WORKFLOW_TOKEN GH_TOKEN_IS_APP; }
+
+echo "case 6o: App token -> new PRs pushed and opened with it, and CI not dispatched"
+scenario o
+app_env
+run_prs <<'EOF'
+trivy 0.75.0
+syft 2.0.0
+EOF
+app_off
+check "exit 0" [ "$rc" -eq 0 ]
+expect_row trivy status ok
+expect_row trivy action "opened, CI started by the push"
+check "the PR was created with the App token" [ "$(tok_of 'pr create')" = app-secret ]
+check "  and the branch is on origin" [ -n "$(head_of pin-bump/trivy)" ]
+check "  still authored and committed by github-actions[bot]" \
+  [ "$(git -C "$origin" log -1 --format='%ae %ce' pin-bump/trivy)" = "$BOT $BOT" ]
+check "nothing was dispatched: the push starts CI, and a dispatch too would run it twice" not_logged '^workflow run'
+check "the review unit is still labelled, with the App token" \
+  bash -c "grep -qxF 'pr edit 102 --repo o/r --add-label needs-review' '$log' && grep -qxF 'pr edit|app-secret' '$log.tok'"
+check "the body says CI starts by itself, not by dispatch" \
+  bash -c "grep -q 'CI starts by itself' '$log.body' && ! grep -q 'dispatching' '$log.body'"
+check "the body still carries the marker the merge bot reads" \
+  grep -qE '^<!-- pin-bump: unit=syft to=2\.0\.0 class=review seen=2026-09-28 fp=[0-9a-f]{16} -->$' "$log.body"
+
+echo "case 6p: App token -> an open PR at an older version is rebuilt and edited with it, still without a dispatch"
+scenario p
+old_sha=$(seed trivy "$BOT" "$BOT")
+pr trivy 7 OPEN 0.74.5 auto
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "exit 0" [ "$rc" -eq 0 ]
+expect_row trivy action "updated #7 (was 0.74.5), CI started by the push"
+check "the branch moved, pushed leased as before" [ "$(head_of pin-bump/trivy)" != "$old_sha" ]
+check "the PR was edited with the App token" [ "$(tok_of 'pr edit')" = app-secret ]
+check "no dispatch" not_logged '^workflow run'
+
+echo "case 6q: App token -> the heal still dispatches CI that never reported, with the workflow token, and only that"
+scenario q
+sha=$(seed trivy "$BOT" "$BOT")
+pr trivy 8 OPEN 0.75.0 auto
+echo '{"check_runs":[{"name":"CI result","conclusion":"success"}]}' > "$stub/checks-trivy.json"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "exit 0, unchanged" [ "$rc:$(rfield trivy status)" = "0:unchanged" ]
+check "only security.yml dispatched" [ "$(grep '^workflow run' "$log")" = "workflow run security.yml --repo o/r --ref pin-bump/trivy" ]
+check "  with the workflow's token: the App is not given actions: write" [ "$(tok_of 'workflow run')" = wf-secret ]
+check "the branch was not pushed, the PR not edited" bash -c "[ '$(head_of pin-bump/trivy)' = '$sha' ] && ! grep -qE '^pr (edit|create)' '$log'"
+scenario q2
+seed trivy "$BOT" "$BOT" > /dev/null
+pr trivy 8 OPEN 0.75.0 auto
+printf '%s' "$CHECKS_ALL" > "$stub/checks-trivy.json"
+app_env; run_prs <<< 'trivy 0.75.0'; app_off
+check "checks present: no write at all" bash -c "! grep -qE '^(pr|workflow) ' '$log'"
+
+echo "case 6r: no App (GH_TOKEN_IS_APP empty) -> dispatched after the push as before, with the workflow token when one is given"
+scenario r
+export GH_TOKEN=gha-secret GH_WORKFLOW_TOKEN=wf-secret
+run_prs <<< 'trivy 0.75.0'
+unset GH_TOKEN GH_WORKFLOW_TOKEN
+expect_row trivy action "opened, build-and-push.yml dispatched, security.yml dispatched"
+check "both dispatched" [ "$(grep -c '^workflow run' "$log")" -eq 2 ]
+check "  with the workflow token" [ "$(tok_of 'workflow run')" = wf-secret ]
+check "  and the PR was created with GH_TOKEN" [ "$(tok_of 'pr create')" = gha-secret ]
+check "the body says CI was dispatched" grep -q 'CI was started by dispatching' "$log.body"
+
+echo "case 6s: a dry run in App mode prints no token and no dispatch"
+scenario s
+app_env; export DRY_RUN=1
+run_prs <<< 'trivy 0.75.0'
+unset DRY_RUN; app_off
+check "exit 0" [ "$rc" -eq 0 ]
+check "no secret in the output" bash -c "! grep -q 'app-secret\|wf-secret' '$out'"
+check "no dispatch is printed, since none would be made" bash -c "! grep -q 'workflow run' '$out'"
+check "nothing was run against GitHub" [ ! -s "$log" ]
 
 echo
 echo "$pass passed, $failures failed"

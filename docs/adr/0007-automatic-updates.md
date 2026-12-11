@@ -4,7 +4,11 @@
 longer merged by GitHub auto-merge but by `merge-bot-prs.yml`, which merges every green automated
 PR (`review` and majors included; `needs-review` is information only); merged updates publish
 straight away; everything runs daily; and a dispatched build covers only the images a branch
-changes. How bumps are made, classified and checksummed below still holds.
+changes. How bumps are made, classified and checksummed below still holds. The token that pushes
+the branches, and so how their CI starts, changed in the
+[2026-12-11 amendment to 0008](0008-self-updating.md#amendment-2026-12-11-the-update-branches-are-pushed-with-a-github-app-token):
+with a GitHub App configured, the push starts CI itself and the dispatch described below is the
+fallback (and the heal); the "no PAT and no GitHub App" below was true until then.
 
 ## Decision
 
