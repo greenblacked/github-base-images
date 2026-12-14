@@ -1167,14 +1167,34 @@ jobs:
           mkdir -p /tmp/digests
           touch "/tmp/digests/${DIGEST#sha256:}"
 
+      # The image is already pushed by now, so a lost connection to the
+      # artifact service here (ECONNRESET on FinalizeArtifact) would fail the
+      # whole publish for nothing. Try once more after a pause; overwrite
+      # replaces anything the failed attempt left behind.
       - name: Upload digest
+        id: upload-digest
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digest-${{ inputs.image }}-${{ matrix.arch }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
+
+      - name: Wait before retrying the digest upload
+        if: steps.upload-digest.outcome == 'failure'
+        run: sleep 30
+
+      - name: Upload digest (retry)
+        if: steps.upload-digest.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ inputs.image }}-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   # A second vulnerability opinion from a second database: osv-scanner reads
   # the CycloneDX SBOM the build job already produced -- no second image scan
