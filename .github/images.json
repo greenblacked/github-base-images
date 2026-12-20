@@ -13,9 +13,9 @@
   },
   {
     "image": "ci-dotnet10",
-    "version": "noble-v1",
-    "mirror": "mirror-dotnet:10.0-noble",
-    "upstream": "mcr.microsoft.com/dotnet/sdk:10.0-noble"
+    "version": "resolute-v1",
+    "mirror": "mirror-dotnet:10.0-resolute",
+    "upstream": "mcr.microsoft.com/dotnet/sdk:10.0-resolute"
   },
   {
     "image": "ci-dotnet11",
@@ -31,21 +31,21 @@
   },
   {
     "image": "ci-java17",
-    "version": "noble-v1",
-    "mirror": "mirror-temurin:17-jdk-noble",
-    "upstream": "eclipse-temurin:17-jdk-noble"
+    "version": "resolute-v1",
+    "mirror": "mirror-temurin:17-jdk-resolute",
+    "upstream": "eclipse-temurin:17-jdk-resolute"
   },
   {
     "image": "ci-java21",
-    "version": "noble-v1",
-    "mirror": "mirror-temurin:21-jdk-noble",
-    "upstream": "eclipse-temurin:21-jdk-noble"
+    "version": "resolute-v1",
+    "mirror": "mirror-temurin:21-jdk-resolute",
+    "upstream": "eclipse-temurin:21-jdk-resolute"
   },
   {
     "image": "ci-java25",
-    "version": "noble-v1",
-    "mirror": "mirror-temurin:25-jdk-noble",
-    "upstream": "eclipse-temurin:25-jdk-noble"
+    "version": "resolute-v1",
+    "mirror": "mirror-temurin:25-jdk-resolute",
+    "upstream": "eclipse-temurin:25-jdk-resolute"
   },
   {
     "image": "ci-node22",

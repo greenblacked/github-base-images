@@ -1,6 +1,6 @@
 # 0005 — New images start on the current distro; images retire at upstream end of support
 
-**Status:** accepted; "existing images are not migrated" is superseded by [0010](0010-migrate-bookworm-images-to-trixie.md), which moved the Bookworm images to Trixie
+**Status:** accepted; "existing images are not migrated" is superseded by [0010](0010-migrate-bookworm-images-to-trixie.md), which moved the Bookworm images to Trixie, and [0011](0011-migrate-noble-images-to-resolute.md), which moved the Noble images to Resolute
 
 ## Decision
 
@@ -37,6 +37,8 @@ and `ci-ruby40` were added:
 
 - Three version lines coexist: `bookworm-v1`, `trixie-v1` and `noble-v1`. The image table in the
   [README](../../README.md#image-catalog) is the source of truth for which image carries which.
+  (Since [0011](0011-migrate-noble-images-to-resolute.md) the third is `resolute-v1`; `noble-v1`
+  is only a frozen tag.)
 - A deprecation is announced in the [README](../../README.md#image-catalog) (detail in
   [docs/images.md](../images.md#deprecated-ci-dotnet8-and-ci-dotnet9)) with its date ahead of
   time, so consumers get the signal before their image stops rebuilding, not after.

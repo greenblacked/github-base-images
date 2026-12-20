@@ -122,7 +122,7 @@ What this means for the rolling tag is in [Tags and rebuilds](pipeline.md#tags-a
 
 - **`ci-dotnet11`** — the .NET SDK 11.0 (STS), on Ubuntu Resolute. No global tools: those are
   pinned per project in `.config/dotnet-tools.json`.
-- **`ci-dotnet10`** — the .NET SDK 10.0, the current LTS release, on Ubuntu Noble. No global
+- **`ci-dotnet10`** — the .NET SDK 10.0, the current LTS release, on Ubuntu Resolute. No global
   tools: those are pinned per project in `.config/dotnet-tools.json` and restored by the project's
   own workflow.
 
@@ -165,13 +165,14 @@ Some of these images break a pattern worth naming explicitly:
 - **Each image carries the distribution line it started on.** A new image starts on the newest
   Debian stable if upstream publishes the exact tag for it, otherwise on the newest Ubuntu LTS
   (only for Java and .NET, whose upstreams publish Ubuntu images); older releases of either are
-  never used. Temurin publishes no Debian tag at all (only Ubuntu and Alpine), and Microsoft has
-  published no Debian SDK image since .NET 10, so those lines land on Ubuntu unless that changes. Installing a JDK or an SDK onto a Debian
-  slim image instead would replace an official, upstream-maintained build with one this
+  never used. Temurin publishes no Debian tag at all (its Linux tags are Ubuntu, Alpine and UBI), and
+  Microsoft has published no Debian SDK image since .NET 10, so those lines land on Ubuntu unless
+  that changes. Installing a JDK or an SDK onto a Debian slim image instead would replace an official, upstream-maintained build with one this
   repository maintains. An existing image moves only by a deliberate migration to a new tag
-  (see [The Trixie migration](#the-trixie-migration)), so `bookworm-v1`, `trixie-v1` and `noble-v1`
-  coexist, and Ubuntu 26.04 adds `resolute-v1` with the first image built on it. The version tag
-  is per image, so this costs nothing structurally.
+  (see [The Trixie migration](#the-trixie-migration) and
+  [The Resolute migration](#the-resolute-migration)), so `bookworm-v1`, `trixie-v1` and
+  `resolute-v1` are the lines in use. The version tag is per image, so this costs nothing
+  structurally. `noble-v1` survives only as the frozen tags of the images that left it.
 - **Starting a new image on an older distribution would be migration debt from day one.** Debian
   12 Bookworm's regular security support has ended and it is on reduced Debian LTS coverage, so a
   brand-new image starts on Debian 13 Trixie (`trixie-v1`), the newest stable.
@@ -222,6 +223,36 @@ What consumers need to know:
   ([Vulnerability exceptions](security.md#vulnerability-exceptions)).
 
 [ADR 0010](adr/0010-migrate-bookworm-images-to-trixie.md) records the decision.
+
+## The Resolute migration
+
+In December 2026 the four images still on Ubuntu 24.04 Noble moved to Ubuntu 26.04 Resolute, on
+the matching upstream tag and a new version line, `resolute-v1`. The owner decided it, as with
+Trixie, to build on a newer base with fewer unfixed OS-package CVEs. Ubuntu 26.04 is the newest
+LTS, and `ci-dotnet11` was already on it.
+
+| Image | Was | Now |
+|---|---|---|
+| `ci-java17` | `eclipse-temurin:17-jdk-noble`, `noble-v1` | `eclipse-temurin:17-jdk-resolute`, `resolute-v1` |
+| `ci-java21` | `eclipse-temurin:21-jdk-noble`, `noble-v1` | `eclipse-temurin:21-jdk-resolute`, `resolute-v1` |
+| `ci-java25` | `eclipse-temurin:25-jdk-noble`, `noble-v1` | `eclipse-temurin:25-jdk-resolute`, `resolute-v1` |
+| `ci-dotnet10` | `mcr.microsoft.com/dotnet/sdk:10.0-noble`, `noble-v1` | `mcr.microsoft.com/dotnet/sdk:10.0-resolute`, `resolute-v1` |
+
+What consumers need to know:
+
+- **The old `noble-v1` tags of the moved images are frozen.** They stay pullable at their last
+  digest, but nothing rebuilds, re-scans or patches them any more. Change `:noble-v1` to
+  `:resolute-v1` in your `container:` lines; a digest pin needs a new digest from a `resolute-v1`
+  build.
+- **The runtime lines are unchanged**: the same JDK major (17, 21, 25) and the same .NET SDK
+  feature band, from the same upstream publishers. What changes is the Ubuntu release underneath,
+  so the versions of system libraries and packaged tools (glibc, OpenSSL, git and so on) move to
+  Ubuntu 26.04's. A job that `apt-get install`s extra packages, or relies on a specific system
+  library or tool version, should be run against `resolute-v1` before the switch.
+- **The packages the images add are the same** and all exist on Resolute, as they already do in
+  `ci-dotnet11`.
+
+[ADR 0011](adr/0011-migrate-noble-images-to-resolute.md) records the decision.
 
 ## Image lifecycle
 
