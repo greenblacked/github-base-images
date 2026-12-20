@@ -93,14 +93,14 @@ and the OpenSSH client. Follow an image name for what it leaves out and why.
 | [`ci-rust`](docs/images.md#go-and-rust) | current stable Rust, rustfmt, clippy, C toolchain | `rust:1-trixie` | `trixie-v1` |
 | [`ci-ruby40`](docs/images.md#ruby) | Ruby 4.0, RubyGems, Bundler | `ruby:4.0-slim-trixie` | `trixie-v1` |
 | [`ci-ruby34`](docs/images.md#ruby) | Ruby 3.4, RubyGems, Bundler | `ruby:3.4-slim-trixie` | `trixie-v1` |
-| [`ci-java25`](docs/images.md#java) | Temurin JDK 25 | `eclipse-temurin:25-jdk-noble` | `noble-v1` |
-| [`ci-java21`](docs/images.md#java) | Temurin JDK 21 | `eclipse-temurin:21-jdk-noble` | `noble-v1` |
-| [`ci-java17`](docs/images.md#java) | Temurin JDK 17 | `eclipse-temurin:17-jdk-noble` | `noble-v1` |
+| [`ci-java25`](docs/images.md#java) | Temurin JDK 25 | `eclipse-temurin:25-jdk-resolute` | `resolute-v1` |
+| [`ci-java21`](docs/images.md#java) | Temurin JDK 21 | `eclipse-temurin:21-jdk-resolute` | `resolute-v1` |
+| [`ci-java17`](docs/images.md#java) | Temurin JDK 17 | `eclipse-temurin:17-jdk-resolute` | `resolute-v1` |
 | [`ci-php86`](docs/images.md#php) | PHP 8.6 CLI, Composer | `php:8.6-cli-trixie` | `trixie-v1` |
 | [`ci-php85`](docs/images.md#php) | PHP 8.5 CLI, Composer | `php:8.5-cli-trixie` | `trixie-v1` |
 | [`ci-php84`](docs/images.md#php) | PHP 8.4 CLI, Composer | `php:8.4-cli-trixie` | `trixie-v1` |
 | [`ci-dotnet11`](docs/images.md#net-sdk) | .NET SDK 11.0 (STS) | `mcr.microsoft.com/dotnet/sdk:11.0-resolute` | `resolute-v1` |
-| [`ci-dotnet10`](docs/images.md#net-sdk) | .NET SDK 10.0 (LTS) | `mcr.microsoft.com/dotnet/sdk:10.0-noble` | `noble-v1` |
+| [`ci-dotnet10`](docs/images.md#net-sdk) | .NET SDK 10.0 (LTS) | `mcr.microsoft.com/dotnet/sdk:10.0-resolute` | `resolute-v1` |
 | [`ci-tools`](docs/images.md#tool-images) | Terraform, kubectl, AWS CLI v2, Docker client | `debian:trixie-slim` | `trixie-v1` |
 | [`ci-cloud`](docs/images.md#tool-images) | gcloud CLI, Azure CLI, kubectl | `debian:trixie-slim` | `trixie-v1` |
 | [`ci-security`](docs/images.md#tool-images) | trivy, syft, grype, cosign, gitleaks | `debian:trixie-slim` | `trixie-v1` |
@@ -119,7 +119,7 @@ A few things the table does not say:
   your workflow if you build native extensions. **No browsers** in the Node images: install the one
   your lockfile asks for, as shown in
   [Running Playwright tests](docs/images.md#running-playwright-tests).
-- **One distribution line per image**, named for it: `bookworm-v1`, `trixie-v1`, `noble-v1`, and
+- **One distribution line per image**, named for it: `bookworm-v1`, `trixie-v1`, `resolute-v1`, and
   so on (the Tag column). A new image starts on the newest Debian stable if upstream publishes
   it there, else on the newest Ubuntu LTS, never an older release. An existing image moves only
   by a deliberate migration under a new tag, never under its old one.
@@ -128,6 +128,10 @@ A few things the table does not say:
   October 2026, from `bookworm-v1` to `trixie-v1`. Their `bookworm-v1` tags are **frozen**: they
   still pull, but they are no longer rebuilt, re-scanned or patched, so switch your `container:`
   lines to `trixie-v1`. [Details](docs/images.md#the-trixie-migration).
+- **`ci-java17`, `ci-java21`, `ci-java25` and `ci-dotnet10` moved from Ubuntu 24.04 Noble to
+  Ubuntu 26.04 Resolute** in December 2026, from `noble-v1` to `resolute-v1`. Their `noble-v1`
+  tags are **frozen** the same way, so switch your `container:` lines to `resolute-v1`.
+  [Details](docs/images.md#the-resolute-migration).
 - **`ci-go` and `ci-rust` carry no version** because Go and Rust have no parallel supported lines;
   they track current stable. [Why](docs/images.md#go-and-rust).
 - **The catalog keeps itself current.** When upstream ships a new supported line of a runtime
@@ -204,9 +208,10 @@ to every index.
 
 ## Tags and rebuilds
 
-- **`<codename>-v1`** (`bookworm-v1`, `trixie-v1`, `noble-v1`, ...) are rolling lines; each image
+- **`<codename>-v1`** (`bookworm-v1`, `trixie-v1`, `resolute-v1`, ...) are rolling lines; each image
   carries exactly one (see the catalog). A line an image has migrated off is frozen at its last
-  digest, as `bookworm-v1` is for the images that moved to `trixie-v1`. The rebuild moves the tag to a fresh digest with
+  digest, as `bookworm-v1` is for the images that moved to `trixie-v1`, and `noble-v1` for the
+  Java and .NET 10 images that moved to `resolute-v1`. The rebuild moves the tag to a fresh digest with
   distribution security updates and whatever the upstream base picked up. It goes to `v2` only when the image's *contents*
   change, a tool added or removed. `ci-go` and `ci-rust` also move to each new toolchain minor.
 - **`latest`** exists for testing. Never use it in a protected deployment job.

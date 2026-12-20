@@ -61,6 +61,10 @@ Trixie in October 2026 left their `bookworm-v1` tags frozen at their last digest
 never rebuilt, re-scanned or patched again. Move to `trixie-v1`
 ([The Trixie migration](docs/images.md#the-trixie-migration)).
 
+The same holds for the Java images and `ci-dotnet10`, which moved from Ubuntu 24.04 Noble to
+Ubuntu 26.04 Resolute in December 2026: their `noble-v1` tags are frozen. Move to `resolute-v1`
+([The Resolute migration](docs/images.md#the-resolute-migration)).
+
 An image is supported until its runtime's upstream end of support, and retired after it
 ([ADR 0009](docs/adr/0009-image-lifecycle.md)); the deprecation is announced here, and in the
 catalog, 120 days ahead.
