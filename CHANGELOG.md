@@ -3,6 +3,27 @@
 Notable changes to the published images: what a consumer has to act on. Routine rebuilds and
 automated pin bumps are not listed; the commit history and each run's `digests.json` cover those.
 
+## 2026-12-20: Noble images move to Ubuntu 26.04 Resolute (`resolute-v1`)
+
+The four images that were built on Ubuntu 24.04 Noble now build on Ubuntu 26.04 Resolute and
+publish the `resolute-v1` tag:
+
+- `ci-java17`, `ci-java21`, `ci-java25`: `eclipse-temurin:17-jdk-resolute`,
+  `eclipse-temurin:21-jdk-resolute`, `eclipse-temurin:25-jdk-resolute`
+- `ci-dotnet10`: `mcr.microsoft.com/dotnet/sdk:10.0-resolute`
+
+**Action needed:** change `:noble-v1` to `:resolute-v1` for these images. Their `noble-v1` tags
+are **frozen** at their last digest. They still pull, but they are no longer rebuilt, re-scanned
+or patched. A digest pin needs a new digest from a `resolute-v1` build.
+
+- The JDK and .NET SDK versions are unchanged; the system libraries and packaged tools underneath
+  are Ubuntu 26.04's. Jobs that `apt-get install` extra packages or depend on a specific system
+  library version should be tried against `resolute-v1` first.
+- `ci-dotnet11` was already on `resolute-v1`.
+
+Details: [docs/images.md](docs/images.md#the-resolute-migration) and
+[ADR 0011](docs/adr/0011-migrate-noble-images-to-resolute.md).
+
 ## 2026-10-19: Bookworm images move to Debian 13 Trixie (`trixie-v1`)
 
 Every image that was built on Debian 12 Bookworm, except `ci-dotnet8` and `ci-dotnet9`, now
@@ -26,7 +47,7 @@ re-scanned or patched. A digest pin needs a new digest from a `trixie-v1` build.
   suite. The Azure CLI in `ci-cloud` still comes from Microsoft's `bookworm` suite, because
   Microsoft publishes no `trixie` build yet.
 - `ci-dotnet8` and `ci-dotnet9` stay on `bookworm-v1` until they retire after 2026-11-10.
-  Move to `ci-dotnet10` (`noble-v1`).
+  Move to `ci-dotnet10` (`noble-v1` when this was written; `resolute-v1` since 2026-12-20).
 - Each build's job summary now has a line per image and architecture with Trivy's finding counts
   by severity, split into fixable and unfixed.
 

@@ -41,7 +41,7 @@ repository with the upstream tag unchanged. For example:
 |---|---|
 | `ghcr.io/greenblacked/mirror-node:22-trixie-slim` | `node:22-trixie-slim` (Docker Hub) |
 | `ghcr.io/greenblacked/mirror-debian:trixie-slim` | `debian:trixie-slim` (Docker Hub) |
-| `ghcr.io/greenblacked/mirror-dotnet:10.0-noble` | `mcr.microsoft.com/dotnet/sdk:10.0-noble` (MCR) |
+| `ghcr.io/greenblacked/mirror-dotnet:10.0-resolute` | `mcr.microsoft.com/dotnet/sdk:10.0-resolute` (MCR) |
 
 `scripts/image-lifecycle.sh check` (run by `scripts/lint.sh`) fails if a mirror does not carry its
 upstream's tag, or a `Dockerfile.ci`'s `ARG BASE_IMAGE` default is not the entry's `upstream`.
@@ -164,8 +164,8 @@ stays correct on both architectures.
 
 ## Tags and rebuilds
 
-- **`<codename>-v1`** — `bookworm-v1`, `trixie-v1`, `noble-v1`, and `resolute-v1` once an image
-  is built on Ubuntu 26.04 — is a rolling contract line; each image carries exactly one, per the
+- **`<codename>-v1`** — `bookworm-v1`, `trixie-v1` and `resolute-v1` (Ubuntu 26.04) — is a
+  rolling contract line; each image carries exactly one, per the
   [image catalog](../README.md#image-catalog). The daily
   rebuild moves it to a fresh digest carrying distribution security updates, plus whatever the
   upstream runtime base picked up. It is bumped to `v2` only when the *contents* of the image
@@ -174,7 +174,9 @@ stays correct on both architectures.
   - A **distribution migration** moves an image to a new line instead of changing the old one
     under it. The old line is then frozen at its last digest: it stays pullable, and nothing
     rebuilds, re-scans or re-tags it. The images that moved from Bookworm to Trixie in October
-    2026 left `bookworm-v1` that way ([The Trixie migration](images.md#the-trixie-migration)).
+    2026 left `bookworm-v1` that way ([The Trixie migration](images.md#the-trixie-migration)), and
+    the Java images and `ci-dotnet10`, which moved from Ubuntu 24.04 Noble to 26.04 Resolute in
+    December 2026, left `noble-v1` ([The Resolute migration](images.md#the-resolute-migration)).
   - For `ci-rust` and `ci-go` the line is rolling in one extra respect: the **language toolchain
     minor moves too**, because those images track `rust:1-trixie` and `golang:1-trixie`
     ([why](images.md#go-and-rust)). That is a deliberate exception to "contents change ⇒ bump to
