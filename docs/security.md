@@ -140,21 +140,27 @@ summary is capped at 1 MiB):
 
 Two checks on how the images are built, neither of them a Trivy scan. Both are **gating**.
 
-- **Release archives drop the archive's owner.** A tarball extracted as root keeps the uid/gid
-  recorded in it, and release tarballs record whatever the maintainer's build machine had: the
+- **Release archives drop the archive's owner and modes.** A tarball extracted as root keeps the
+  uid/gid and the mode recorded in it, and release tarballs record whatever the maintainer's build machine had: the
   pinned gitleaks archive says `501:20`, syft's and golang-migrate's `1001:1001`. Without
   `--no-same-owner`, `/usr/local/bin/syft` is then owned by an ordinary uid, and a job that runs
   the image as that uid (1001 is what GitHub-hosted runners commonly use) can overwrite a tool that
   root runs later. Every `tar` extraction in the `ci-*` Dockerfiles that unpacks a release (trivy,
   syft, grype, gitleaks, migrate, the Google Cloud CLI) now passes `--no-same-owner
-  --no-same-permissions`; the Node images' npm step already did. Two checks keep it that way:
+  --no-same-permissions`, as do the Node images' npm steps. The second flag matters as much as the
+  first: `--no-same-owner` alone leaves a recorded `0777` or setuid mode intact (GNU tar 1.35 as
+  root on a uid 1001, mode 6777 archive: `0:0 6777`; with both flags, `0:0 755`), so a root-owned
+  tool would still be world-writable. Two checks keep it that way:
   - **Lint.** [scripts/check-dockerfiles.sh](../scripts/check-dockerfiles.sh) fails any `tar`
-    extraction without `--no-same-owner`, looking at whole instructions so a flag on a
-    continuation line counts. There is no exemption.
+    extraction without both `--no-same-owner` and `--no-same-permissions`, looking at whole
+    instructions so a flag on a continuation line counts. Only a command whose command word is
+    `apt-get`, `apt` or `dpkg` is skipped (there `tar` is a package name); `dpkg` or `apt` inside
+    `$(...)` or a path buys nothing. There is no exemption.
   - **The built image.** A step in `build-image.yml`, right after the smoke test, runs
     `find /usr/local /opt -xdev ! -user 0` as root in the candidate image and in the base image
     the build is FROM (the same per-arch digest the vulnerability gate uses), with no network, and
-    fails on a path only the candidate has ([scripts/check-fs-delta.sh](../scripts/check-fs-delta.sh)).
+    fails on a path only the candidate has. It judges the owner only; the modes are held by the lint
+    above ([scripts/check-fs-delta.sh](../scripts/check-fs-delta.sh)).
     What a base image ships for its own service user is not this build's doing, as with the
     vulnerability gate. If the base cannot be resolved, pulled or listed, the check narrows to
     `/usr/local/bin` and `/opt` and says so in a notice; if the candidate cannot be listed, the
@@ -164,17 +170,20 @@ Two checks on how the images are built, neither of them a Trivy scan. Both are *
     *tool*.
 - **No weakened TLS or package signing in a Dockerfile.** The same script, in the lint job, fails
   an instruction that turns certificate verification off or changes what is trusted: `curl -k` or
-  `--insecure`, `wget --no-check-certificate`, apt's `[trusted=yes]`, `AllowInsecureRepositories`,
+  `--insecure`, `wget --no-check-certificate`, apt's `trusted=`/`Trusted:` set to yes, true, 1 or on (one-line `[trusted=1]` or deb822),
+  `allow-insecure`, `allow-weak`, `AllowUnauthenticated`, `AllowInsecureRepositories`,
   `--allow-unauthenticated` and `Verify-Peer`/`Verify-Host`, `apt-key add`, `GIT_SSL_NO_VERIFY`,
   `sslVerify`, `NODE_TLS_REJECT_UNAUTHORIZED`, `strict-ssl`, `PYTHONHTTPSVERIFY`, `pip
   --trusted-host`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `update-ca-certificates`. Every `deb`
-  source line a Dockerfile writes must also be `https://` and carry `signed-by=`. hadolint has no
+  source line a Dockerfile writes must also be `https://` and carry `signed-by=`, and so must every
+  deb822 source (`Types:`/`URIs:`, written with `printf` or a heredoc): `https://` URIs and a
+  `Signed-By:` per stanza. hadolint has no
   rule for any of these, and the images are what every consumer's CI runs in, so a weakening here
   is a weakening of all of them. A deliberate exception carries `# lint: allow-tls <reason>` on
   the instruction (or the comment line just above it), so it is visible in review; the reason is
   required. Nothing in the tree needs one today. The offline suite
   ([scripts/test-check-dockerfiles.sh](../scripts/test-check-dockerfiles.sh)) plants each pattern,
-  and runs the check over a copy of the real Dockerfiles with `--no-same-owner` stripped.
+  and runs the check over a copy of the real Dockerfiles with `--no-same-owner`, and then `--no-same-permissions`, stripped.
 
 ### The Security tab
 

@@ -89,7 +89,7 @@ RUN set -eu; \
         if [ "$actual" != "$expected" ]; then \
             echo "error: $spec tarball is $actual, the registry says ${expected:-nothing}" >&2; exit 1; \
         fi; \
-        tar -xzf "$tgz" -C "$work/$pkg/x" --no-same-owner; \
+        tar -xzf "$tgz" -C "$work/$pkg/x" --no-same-owner --no-same-permissions; \
         got="$(node -p 'const p = require(process.argv[1]); p.name + "@" + p.version' "$work/$pkg/x/package/package.json")"; \
         if [ "$got" != "$spec" ]; then \
             echo "error: the $spec tarball holds $got" >&2; exit 1; \

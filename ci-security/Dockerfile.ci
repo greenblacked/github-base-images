@@ -56,7 +56,7 @@ RUN apt-get update \
 # (gitleaks' release tarball says 501:20, syft's and migrate's 1001:1001), so
 # a security tool that root later runs would be writable by whichever user
 # that uid is on the consumer's runner. scripts/check-dockerfiles.sh fails
-# lint on a tar extraction without --no-same-owner.
+# lint on a tar extraction without either flag.
 ARG TARGETARCH
 
 ARG TRIVY_VERSION=0.77.0

@@ -577,11 +577,12 @@ note "secret scan configuration"
 ) || fail=1
 
 # --- 18. scripts/check-dockerfiles.sh over every ci-*/Dockerfile.ci, and its
-# --- offline tests. Gating. Every `tar` extraction must pass --no-same-owner
-# --- (a release tarball extracted as root keeps the archive's uid/gid, which
-# --- leaves a tool root runs owned by an ordinary uid), and no instruction may
+# --- offline tests. Gating. Every `tar` extraction must pass --no-same-owner and
+# --- --no-same-permissions (a release tarball extracted as root keeps the
+# --- archive's uid/gid and modes, which leaves a tool root runs owned by an
+# --- ordinary uid or world-writable), and no instruction may
 # --- turn TLS verification or apt/package signing off or change the trusted
-# --- CAs (curl -k, [trusted=yes], NODE_TLS_REJECT_UNAUTHORIZED, ...) without a
+# --- CAs (curl -k, trusted=1/Trusted: yes, NODE_TLS_REJECT_UNAUTHORIZED, ...) without a
 # --- reviewed `# lint: allow-tls <reason>`. hadolint has no rule for either.
 # --- The tests also run it over a copy of the real Dockerfiles with the flag
 # --- stripped, so the check cannot quietly stop matching.

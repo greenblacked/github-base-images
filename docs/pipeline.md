@@ -107,7 +107,7 @@ break the daily rebuild, which is the actual update mechanism; DL3006 is ignored
 **actionlint** on the workflows, and **shellcheck** on every `*/test.sh` (SC2016 is ignored per
 file — check strings are deliberately single-quoted so they expand inside the container, not on
 the host), and the Dockerfile text checks hadolint has no rule for: every `tar` extraction passes
-`--no-same-owner`, and nothing turns TLS verification or package signing off
+`--no-same-owner` and `--no-same-permissions`, and nothing turns TLS verification or package signing off
 ([Image hardening checks](security.md#image-hardening-checks)). `make lint` runs the same battery locally; see
 [Building and testing an image locally](images.md#building-and-testing-an-image-locally).
 

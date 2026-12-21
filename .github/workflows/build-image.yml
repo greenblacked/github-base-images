@@ -226,7 +226,7 @@ jobs:
       # recorded in the archive (501:20 for gitleaks, 1001:1001 for syft and
       # golang-migrate), which would leave a tool root runs later writable by an
       # ordinary uid -- the uid of a consumer's runner user, say. The
-      # Dockerfiles pass --no-same-owner and scripts/check-dockerfiles.sh holds
+      # Dockerfiles pass --no-same-owner --no-same-permissions (modes are not judged here) and scripts/check-dockerfiles.sh holds
       # them to it; this checks the built image, so an owner that arrives some
       # other way (COPY --from, an installer run as another user) is caught too.
       #

@@ -21,8 +21,9 @@
 # in the archive (gitleaks 501:20, syft 1001:1001), so /usr/local/bin/syft ends
 # up owned by an ordinary uid, and a job that runs the image as that uid can
 # overwrite a tool root runs later. The Dockerfiles pass --no-same-owner
-# (scripts/check-dockerfiles.sh keeps them doing so); this is the check on the
-# built image, which also catches an owner that arrives some other way (a COPY
+# and --no-same-permissions (scripts/check-dockerfiles.sh keeps them doing so;
+# the second keeps a recorded 0777 or setuid mode off a root-owned file, which
+# this check does not judge); this is the check on the built image, which also catches an owner that arrives some other way (a COPY
 # --from, a package's post-install script, an installer run as another user).
 #
 # With no base list (the base image could not be resolved or pulled) there is
