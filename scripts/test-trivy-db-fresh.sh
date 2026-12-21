@@ -101,6 +101,13 @@ echo '[1,2]' > "$work/arr.json"
 run "$work/arr.json" VulnerabilityDB 72 --now "$NOW"
 expect "a JSON array" 1
 
+echo '{"VulnerabilityDB":{"UpdatedAt":"2020-01-01T00:00:00Z"}}{"VulnerabilityDB":{"UpdatedAt":"2026-12-21T06:00:00Z"}}' > "$work/multi1.json"
+run "$work/multi1.json" VulnerabilityDB 72 --now "$NOW"
+expect "a stale document followed by a fresh one" 1 "2 JSON documents"
+echo '{"Version":"0.70.0"}{"VulnerabilityDB":{"UpdatedAt":"2026-12-21T06:00:00Z"}}' > "$work/multi2.json"
+run "$work/multi2.json" VulnerabilityDB 72 --now "$NOW"
+expect "a section-less document followed by a fresh one" 1 "2 JSON documents"
+
 echo "case 7: a time in the future is refused"
 version_json "$work/f.json" VulnerabilityDB "2026-12-22T12:00:00Z"
 run "$work/f.json" VulnerabilityDB 72 --now "$NOW"

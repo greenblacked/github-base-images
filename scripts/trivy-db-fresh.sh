@@ -42,17 +42,20 @@ case "$key" in VulnerabilityDB | JavaDB) ;; *) usage ;; esac
 command -v jq >/dev/null || die "jq not found"
 [ -r "$file" ] || die "cannot read $file"
 
-# One jq program: validates the section and the timestamp, and prints a
-# tab-separated line (version, updated, next, downloaded, age in hours) or
-# fails with the reason as its error text.
-if ! line=$(jq -er --arg key "$key" --argjson max "$max_hours" \
+# One jq program: requires exactly one JSON document (read through `inputs`;
+# jq runs a filter once per document and exits 0 if a later one prints, so
+# several documents could hide an error), validates the section and the
+# timestamp, and prints a tab-separated line (version, updated, next,
+# downloaded, age in hours) or fails with the reason as its error text.
+if ! line=$(jq -ner --arg key "$key" --argjson max "$max_hours" \
     --argjson now "${now:-null}" '
   def ts($v):
     if ($v | type) != "string" then error("\($key).UpdatedAt is missing") else . end
     | ($v | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z")) as $s
     | if ($s | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) then ($s | fromdateiso8601)
       else error("\($key).UpdatedAt is not a UTC RFC 3339 time: \($v)") end;
-  (if type == "object" then .[$key] else null end) as $db
+  ([inputs] | if length != 1 then error("\(length) JSON documents in the version output, want exactly one") else .[0] end) as $doc
+  | ($doc | if type == "object" then .[$key] else null end) as $db
   | if ($db | type) != "object" then error("\($key) is not in the version output (no database on disk?)") else . end
   | ts($db.UpdatedAt) as $u
   | (if $now == null then (now | floor) else $now end) as $n
