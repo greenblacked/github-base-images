@@ -3,18 +3,19 @@
 # Hub availability or rate limits.
 #
 # NOTE: like ci-java21, this is not built on Debian Bookworm. Temurin publishes
-# no bookworm tag -- only Ubuntu (jammy/noble) and Alpine -- so pinning `-noble`
-# keeps the base an official Temurin build. Debian bookworm does ship a JDK 17,
-# so unlike ci-java21 that would technically work here; it is still not used,
-# because then the two Java images would be built two different ways and drift
-# apart. Its version line is `noble-v1`, not `bookworm-v1`.
-ARG BASE_IMAGE=eclipse-temurin:17-jdk-noble
+# no bookworm tag -- its Linux tags are Ubuntu (jammy, noble, resolute), Alpine
+# and UBI -- so pinning `-resolute` keeps the base an official Temurin build.
+# Debian bookworm does ship a JDK 17, so unlike ci-java21 that would
+# technically work here; it is still not used, because then the two Java images
+# would be built two different ways and drift apart. Its version line is
+# `resolute-v1`, not `bookworm-v1`.
+ARG BASE_IMAGE=eclipse-temurin:17-jdk-resolute
 # DL3006: the default above is tagged; hadolint just can't see through the ARG.
 # hadolint ignore=DL3006
 FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.source=https://github.com/greenblacked/github-base-images
-LABEL org.opencontainers.image.description="Shared CI image: Temurin JDK 17 on Ubuntu Noble"
+LABEL org.opencontainers.image.description="Shared CI image: Temurin JDK 17 on Ubuntu Resolute"
 LABEL org.opencontainers.image.licenses=MIT
 
 ENV DEBIAN_FRONTEND=noninteractive \

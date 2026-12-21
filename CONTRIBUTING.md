@@ -73,9 +73,9 @@ Dockerfiles carry it, and the [Makefile](Makefile) discovers images by globbing 
 The lint job cross-checks the rest: every entry has a directory and every `ci-*` directory has an
 entry, and `scripts/image-lifecycle.sh check` fails when the Dependabot entries, the README rows
 and count, the `docs/images.md` bullets or an `ARG BASE_IMAGE` default disagree with
-`images.json`. The `version` field is per image, which is how the Noble-based
-images carry `noble-v1` and the Trixie-based ones `trixie-v1`, while `ci-dotnet8` and `ci-dotnet9`,
-the last on Bookworm until they retire, are `bookworm-v1`.
+`images.json`. The `version` field is per image, which is how the Resolute-based images carry
+`resolute-v1` and the Trixie-based ones `trixie-v1`, while `ci-dotnet8` and `ci-dotnet9`, the last
+on Bookworm until they retire, are `bookworm-v1`.
 A new image starts on the newest Debian stable if upstream publishes it there, else on the newest
 Ubuntu LTS, never an older release of either ([ADR 0005](docs/adr/0005-new-images-current-distro-retire-at-eol.md),
 [ADR 0009](docs/adr/0009-image-lifecycle.md)), and the bar for adding a new kind of image at all

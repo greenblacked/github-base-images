@@ -86,7 +86,7 @@ updates:
   #   - python:3.13-slim-trixie, ruby:3.4-slim-trixie, php:8.4-cli-trixie:
   #     another runtime line (3.14, 4.0, 8.5), a semver-minor or -major;
   #   - node:22-trixie-slim: another Node major (24, 25);
-  #   - eclipse-temurin:21-jdk-noble, mcr.microsoft.com/dotnet/sdk:9.0-bookworm-slim:
+  #   - eclipse-temurin:21-jdk-resolute, mcr.microsoft.com/dotnet/sdk:9.0-bookworm-slim:
   #     another major (25; 10.0). The .NET bases live on mcr.microsoft.com,
   #     which Dependabot reads like Docker Hub;
   #   - golang:1-trixie, rust:1-trixie: `1` IS the line -- these two track
