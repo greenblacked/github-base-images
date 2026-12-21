@@ -737,18 +737,29 @@ if [ -n "$zizmor_bin" ]; then
   else
     cat "$CACHE/zizmor-offline.err"; echo "error: zizmor did not complete"; fail=1
   fi
-  # Planted defect: a workflow with an unpinned action and one value the schema
-  # rejects must make --strict-collection fail, not pass with a warning (the
-  # gate has no findings to read in a file that was never audited).
+  # Planted defect: next to a valid workflow, one zizmor cannot validate (a
+  # value the schema rejects, plus an unpinned action) must make only
+  # --strict-collection fail. Without the flag zizmor skips that file with a
+  # warning and audits the clean valid one: exit 0 (the control run keeps
+  # zizmor's own exit codes, so any finding in it would also fail). That proves
+  # the strict run below is what rejects the file, not some other failure.
   zizmor_plant=$(mktemp -d "$CACHE/zizmor-plant.XXXXXX")
   mkdir -p "$zizmor_plant/.github/workflows"
+  printf '%s\n' 'on: push' 'permissions: {}' 'jobs:' '  j:' '    runs-on: ubuntu-latest' \
+    '    steps:' '      - run: echo ok' \
+    > "$zizmor_plant/.github/workflows/valid.yml"
   printf '%s\n' 'on: push' 'jobs:' '  j:' '    runs-on: ubuntu-latest' '    timeout-minutes: abc' \
     '    steps:' '      - uses: evil/thing@v1' > "$zizmor_plant/.github/workflows/planted.yml"
-  if "$zizmor_bin" --no-progress --offline --no-exit-codes --strict-collection --config .github/zizmor.yml \
+  if ! "$zizmor_bin" --no-progress --offline --config .github/zizmor.yml \
+       --format json "$zizmor_plant" > "$zizmor_plant/lax.json" 2> "$zizmor_plant/lax.txt"; then
+    echo "error: zizmor self-test control run (no --strict-collection) failed; the planted check proves nothing"; fail=1
+  elif "$zizmor_bin" --no-progress --offline --no-exit-codes --strict-collection --config .github/zizmor.yml \
        --format json "$zizmor_plant" > "$zizmor_plant/out.json" 2> "$zizmor_plant/err.txt"; then
     echo "error: zizmor --strict-collection passed a workflow it could not validate; the gate would skip such files"; fail=1
+  elif ! grep -q 'failed to load .*planted\.yml as workflow' "$zizmor_plant/err.txt"; then
+    cat "$zizmor_plant/err.txt"; echo "error: zizmor --strict-collection failed, but not on the planted workflow"; fail=1
   else
-    echo "zizmor --strict-collection rejects an unvalidatable workflow (planted defect)"
+    echo "zizmor --strict-collection rejects an unvalidatable workflow the default run skips (planted defect)"
   fi
   rm -rf "$zizmor_plant"
 elif [ -n "$zizmor_version" ]; then
