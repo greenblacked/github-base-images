@@ -80,6 +80,12 @@ Pull requests never touch the mirrors: PR builds use the upstream base directly,
 cannot mutate registry state — and the first PR adding a new image does not need its mirror to
 exist yet.
 
+Before any scan, the job downloads the Trivy vulnerability database (and the Java database, for an
+image with jars) once, from the first of three registries that serves a **fresh** one: a download
+whose `UpdatedAt` is more than `TRIVY_DB_MAX_AGE_HOURS` (72) old is discarded like a failed one, and
+if no registry has a fresh copy the job fails rather than scan with stale advisories
+([security.md](security.md#tests-and-security-scanning), `scripts/trivy-db-fresh.sh`).
+
 The base a build used is also the vulnerability gate's second baseline. After the build,
 `build-image.yml` resolves that same reference (one job-level `BUILD_BASE_IMAGE` value feeds both
 the `BASE_IMAGE` build arg and the gate) to its per-arch digest with `scripts/vuln-baseline.sh

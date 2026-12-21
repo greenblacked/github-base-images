@@ -365,6 +365,17 @@ else
   cat "$CACHE/test-vuln-gate.log"; fail=1
 fi
 
+# --- 7b. scripts/trivy-db-fresh.sh, tested offline against small `trivy
+# --- version --format json` files. It is what stops a scan from running
+# --- against a stale vulnerability or Java database, so a check that reads a
+# --- stale, missing or unparsable timestamp as fresh must fail here.
+note "trivy-db-fresh offline tests"
+if ./scripts/test-trivy-db-fresh.sh > "$CACHE/test-trivy-db-fresh.log" 2>&1; then
+  tail -1 "$CACHE/test-trivy-db-fresh.log"
+else
+  cat "$CACHE/test-trivy-db-fresh.log"; fail=1
+fi
+
 # --- 8. scripts/merge-bot-prs.sh, tested offline against canned API answers
 # --- and a fake gh. It merges without a human (docs/adr/0008), so what it
 # --- merges, refreshes and refuses is checked here, before it runs on main.

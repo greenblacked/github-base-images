@@ -62,6 +62,15 @@ env:
   # downloads it, as Trivy only fetches it when it meets a jar.
   TRIVY_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
   TRIVY_JAVA_DB_REPOSITORY: mirror.gcr.io/aquasec/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1
+  # Oldest vulnerability or Java database a scan may use, in hours since Aqua
+  # BUILT it (UpdatedAt, not the download time). Aqua publishes the
+  # vulnerability database about every six hours and the Java DB daily, so 72
+  # means a registry (a caching mirror especially) has served the same
+  # snapshot for three days: the download steps below reject it, try the next
+  # repository, and fail the job when none is fresher. Without the limit a
+  # stale snapshot scans "clean" and the image publishes. See
+  # scripts/trivy-db-fresh.sh.
+  TRIVY_DB_MAX_AGE_HOURS: 72
 
 # Default-deny. Every job below sets the permissions it actually needs, and a
 # job-level block overrides this one -- so this changes nothing for the jobs
@@ -257,6 +266,18 @@ jobs:
       # tried again after 15, 30 and 60 seconds. If every attempt fails the
       # step fails, with the reason in the log, before any scan runs.
       #
+      # A database that downloads is not yet a database that may be used: a
+      # registry (mirror.gcr.io is a caching proxy) can answer successfully
+      # with a snapshot that is days or months old, and every scan below would
+      # then pass against advisories that predate the CVEs it is meant to
+      # catch. After each download, scripts/trivy-db-fresh.sh reads the
+      # database's own UpdatedAt from `trivy version --format json` and
+      # accepts it only if it is under TRIVY_DB_MAX_AGE_HOURS old. A stale one
+      # is deleted from the cache directory (Trivy would otherwise think it
+      # current and download nothing from the next repository) and counts as a
+      # failed attempt; if no repository in any round serves a fresh one, the
+      # job fails here. Version, update times and source go to the job summary.
+      #
       # `--cache-dir` is the directory trivy-action uses (its `cache-dir`
       # default), so the later steps find the database. If the cache restored
       # by the step above already holds a database that is still current,
@@ -266,6 +287,7 @@ jobs:
       - name: Download the vulnerability database
         env:
           CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+          SCAN_LABEL: ${{ inputs.image }} (${{ matrix.arch }})
         run: |
           set -Eeuo pipefail
           IFS=',' read -r -a repos <<< "$TRIVY_DB_REPOSITORY"
@@ -273,6 +295,31 @@ jobs:
             echo "::error::TRIVY_DB_REPOSITORY is empty -- there is nowhere to download the vulnerability database from"
             exit 1
           fi
+          # Is the database on disk fresh? Records what it says about itself
+          # in the job summary when it is. When it is not, the copy is deleted:
+          # Trivy would otherwise treat what it just downloaded as current for a
+          # while and download nothing from the next repository.
+          fresh() {
+            local repo="$1" vfile="$RUNNER_TEMP/trivy-version-db.json" msg
+            if ! trivy version --format json --cache-dir "$CACHE_DIR" > "$vfile"; then
+              echo "::warning::Could not read the vulnerability database metadata after the download from $repo"
+              rm -rf "$CACHE_DIR/db"
+              return 1
+            fi
+            if msg=$("$GITHUB_WORKSPACE/scripts/trivy-db-fresh.sh" "$vfile" VulnerabilityDB "$TRIVY_DB_MAX_AGE_HOURS" 2>&1); then
+              echo "$msg"
+              {
+                echo "### Trivy vulnerability database: $SCAN_LABEL"
+                echo
+                echo "- source: \`$repo\`"
+                echo "- $msg"
+              } >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+            echo "::warning::The vulnerability database from $repo is not usable: $msg"
+            rm -rf "$CACHE_DIR/db"
+            return 1
+          }
           delays=(15 30 60)
           for round in 1 2 3 4; do
             for repo in "${repos[@]}"; do
@@ -280,18 +327,21 @@ jobs:
               echo "Downloading the vulnerability database from $repo (round $round of 4)"
               if trivy image --download-db-only --no-progress \
                   --cache-dir "$CACHE_DIR" --db-repository "$repo"; then
-                echo "Vulnerability database ready (from $repo)"
-                exit 0
+                if fresh "$repo"; then
+                  echo "Vulnerability database ready (from $repo)"
+                  exit 0
+                fi
+              else
+                echo "::warning::Could not download the vulnerability database from $repo (round $round of 4)"
               fi
-              echo "::warning::Could not download the vulnerability database from $repo (round $round of 4)"
             done
             if [ "$round" -lt 4 ]; then
               delay="${delays[$((round - 1))]}"
-              echo "Every repository failed; retrying the list in ${delay}s"
+              echo "Every repository failed or served a stale database; retrying the list in ${delay}s"
               sleep "$delay"
             fi
           done
-          echo "::error::Could not download the vulnerability database from any of: $TRIVY_DB_REPOSITORY"
+          echo "::error::No fresh vulnerability database (built within $TRIVY_DB_MAX_AGE_HOURS hours) from any of: $TRIVY_DB_REPOSITORY"
           exit 1
 
       # Does this image hold any Java archive? The answer decides whether the
@@ -336,7 +386,8 @@ jobs:
       # repository ignores a bare 429 (see TRIVY_DB_REPOSITORY above), and
       # left to itself Trivy would download it in the middle of the first scan
       # of the image, with no retry. Runs only when the step above found jars;
-      # every other image downloads nothing here, as before.
+      # every other image downloads nothing here, as before. It has the same
+      # freshness check, against the Java DB's own UpdatedAt.
       #
       # `--download-java-db-only` takes no image and does not touch the
       # vulnerability database. Nothing here sets TRIVY_USERNAME or
@@ -349,6 +400,7 @@ jobs:
         if: steps.jars.outputs.found == 'true'
         env:
           CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+          SCAN_LABEL: ${{ inputs.image }} (${{ matrix.arch }})
         run: |
           set -Eeuo pipefail
           IFS=',' read -r -a repos <<< "$TRIVY_JAVA_DB_REPOSITORY"
@@ -356,6 +408,30 @@ jobs:
             echo "::error::TRIVY_JAVA_DB_REPOSITORY is empty -- there is nowhere to download the Java database from"
             exit 1
           fi
+          # Is the database on disk fresh? Records what it says about itself
+          # in the job summary when it is. When it is not, the copy is deleted,
+          # for the reason given in the step above.
+          fresh() {
+            local repo="$1" vfile="$RUNNER_TEMP/trivy-version-java-db.json" msg
+            if ! trivy version --format json --cache-dir "$CACHE_DIR" > "$vfile"; then
+              echo "::warning::Could not read the Java database metadata after the download from $repo"
+              rm -rf "$CACHE_DIR/java-db"
+              return 1
+            fi
+            if msg=$("$GITHUB_WORKSPACE/scripts/trivy-db-fresh.sh" "$vfile" JavaDB "$TRIVY_DB_MAX_AGE_HOURS" 2>&1); then
+              echo "$msg"
+              {
+                echo "### Trivy Java database: $SCAN_LABEL"
+                echo
+                echo "- source: \`$repo\`"
+                echo "- $msg"
+              } >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+            echo "::warning::The Java database from $repo is not usable: $msg"
+            rm -rf "$CACHE_DIR/java-db"
+            return 1
+          }
           delays=(15 30 60)
           for round in 1 2 3 4; do
             for repo in "${repos[@]}"; do
@@ -363,18 +439,21 @@ jobs:
               echo "Downloading the Java database from $repo (round $round of 4)"
               if trivy image --download-java-db-only --no-progress \
                   --cache-dir "$CACHE_DIR" --java-db-repository "$repo"; then
-                echo "Java database ready (from $repo)"
-                exit 0
+                if fresh "$repo"; then
+                  echo "Java database ready (from $repo)"
+                  exit 0
+                fi
+              else
+                echo "::warning::Could not download the Java database from $repo (round $round of 4)"
               fi
-              echo "::warning::Could not download the Java database from $repo (round $round of 4)"
             done
             if [ "$round" -lt 4 ]; then
               delay="${delays[$((round - 1))]}"
-              echo "Every repository failed; retrying the list in ${delay}s"
+              echo "Every repository failed or served a stale database; retrying the list in ${delay}s"
               sleep "$delay"
             fi
           done
-          echo "::error::Could not download the Java database from any of: $TRIVY_JAVA_DB_REPOSITORY"
+          echo "::error::No fresh Java database (built within $TRIVY_DB_MAX_AGE_HOURS hours) from any of: $TRIVY_JAVA_DB_REPOSITORY"
           exit 1
 
       # Full reports, every severity, never block. Retained as artifacts so
