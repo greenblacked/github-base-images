@@ -105,7 +105,7 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 # runtime's images lost, must not quietly drop a tool from the drift report --
 # except for a row written `*?/Dockerfile.ci`: a workaround pin that is meant
 # to go away with the image that needs it (the json gem replacement in
-# ci-ruby40), or once upstream ships the fix (the brace-expansion and undici
+# ci-ruby40), or once upstream ships the fix (the brace-expansion, undici and tar
 # copies the Node images swap into npm's own tree). That one is skipped once
 # no image carries it.
 #
@@ -144,6 +144,7 @@ osv-scanner | .github/tool-pins.env               | OSV_SCANNER_VERSION | github
 npm        | */Dockerfile.ci                      | NPM_VERSION        | npm       | npm
 npm-brace-expansion | *?/Dockerfile.ci            | NPM_BRACE_EXPANSION_VERSION | npm | brace-expansion@5
 npm-undici | *?/Dockerfile.ci                     | NPM_UNDICI_VERSION | npm       | undici@6
+npm-tar    | *?/Dockerfile.ci                     | NPM_TAR_VERSION    | npm       | tar@7
 json       | *?/Dockerfile.ci                     | JSON_VERSION       | rubygems  | json
 hadolint   | scripts/lint.sh                      | HADOLINT_VERSION   | github    | hadolint/hadolint
 actionlint | scripts/lint.sh                      | ACTIONLINT_VERSION | github    | rhysd/actionlint

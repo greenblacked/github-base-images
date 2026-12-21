@@ -46,14 +46,17 @@ ARG NPM_VERSION=12.2.3
 RUN npm install --global "npm@${NPM_VERSION}" \
     && rm -rf /root/.npm
 
-# Two of npm's own dependencies, replaced in place. npm 12.2.0, the newest
+# Three of npm's own dependencies, replaced in place. npm 12.2.0, the newest
 # release, still bundles brace-expansion 5.0.9 (CVE-2026-102276, fixed in
 # 5.0.10; CVE-2026-102278, fixed in 5.0.11) and undici 6.28.0
-# (CVE-2026-19534, fixed in 6.28.1), which the vulnerability gate blocks
+# (CVE-2026-19534, fixed in 6.28.1), and npm 12.2.3 bundles tar 7.5.22
+# (CVE-2026-140242, fixed in 7.5.24), which the vulnerability gate blocks
 # (docs/adr/0006). Fixed releases exist on the same majors, so npm's copies in
 # $(npm root -g)/npm/node_modules are swapped for them: npm loads its
 # dependencies from that directory and nothing else, there is no lockfile to
-# disagree, and the same major keeps the API npm was built against.
+# disagree, and the same major keeps the API npm was built against. tar's
+# other advisories are fixed only in tar 8, whose stream API npm 12 cannot
+# load, so they stay known upstream until an npm release moves to it.
 #
 # Integrity: `npm pack` checks each tarball against the registry's sha512 as it
 # downloads it, and the sha512 of the file on disk is then compared once more
@@ -64,15 +67,18 @@ RUN npm install --global "npm@${NPM_VERSION}" \
 # alone, with a log line, so once an npm release bundles the fixes (or newer)
 # this step changes nothing, and it never downgrades. A pin on an older major
 # than the bundled copy fails the build instead of guessing. Drop this block,
-# and the two pins (scripts/check-pins.sh tracks them within their majors and
-# the pin-bump bot moves them), once npm ships brace-expansion >= 5.0.11 and
-# undici >= 6.28.1; test.sh asserts those floors whichever way they arrive.
+# and the three pins (scripts/check-pins.sh tracks them within their majors and
+# the pin-bump bot moves them), once npm ships brace-expansion >= 5.0.11,
+# undici >= 6.28.1 and tar >= 7.5.24; test.sh asserts those floors whichever
+# way they arrive. The tar pin stays on major 7: tar 8 is a rewrite that npm 12
+# cannot use (`npm pack` fails), and the same-major rule above refuses it.
 ARG NPM_BRACE_EXPANSION_VERSION=5.1.4
 ARG NPM_UNDICI_VERSION=6.29.2
+ARG NPM_TAR_VERSION=7.5.24
 RUN set -eu; \
     deps="$(npm root -g)/npm/node_modules"; \
     work="$(mktemp -d)"; \
-    for spec in "brace-expansion@${NPM_BRACE_EXPANSION_VERSION}" "undici@${NPM_UNDICI_VERSION}"; do \
+    for spec in "brace-expansion@${NPM_BRACE_EXPANSION_VERSION}" "undici@${NPM_UNDICI_VERSION}" "tar@${NPM_TAR_VERSION}"; do \
         pkg="${spec%@*}"; want="${spec##*@}"; \
         have="$(node -p 'require(process.argv[1]).version' "$deps/$pkg/package.json")"; \
         action="$(node -p 'const [a, b] = process.argv.slice(1).map((v) => v.split(".").map(Number)); a.length !== 3 || b.length !== 3 || a.concat(b).some(Number.isNaN) ? "unknown" : a[0] !== b[0] ? (a[0] > b[0] ? "keep" : "major") : (a[1] - b[1] || a[2] - b[2]) >= 0 ? "keep" : "replace"' "$have" "$want")"; \
