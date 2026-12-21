@@ -63,7 +63,7 @@ RUN case "${TARGETARCH}" in \
         "https://github.com/golang-migrate/migrate/releases/download/v${MIGRATE_VERSION}/migrate.linux-${TARGETARCH}.tar.gz" \
     && echo "${sum}  /tmp/migrate.tgz" > /tmp/migrate.sum \
     && sha256sum --check --strict /tmp/migrate.sum \
-    && tar -xzf /tmp/migrate.tgz -C /usr/local/bin migrate \
+    && tar -xzf /tmp/migrate.tgz -C /usr/local/bin migrate --no-same-owner --no-same-permissions \
     && rm /tmp/migrate.tgz /tmp/migrate.sum \
     && chmod +x /usr/local/bin/migrate
 

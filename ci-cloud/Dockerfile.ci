@@ -193,7 +193,7 @@ RUN case "${TARGETARCH}" in \
     && echo "${sum}  /tmp/gcloud.tgz" > /tmp/gcloud.sum \
     && sha256sum --check --strict /tmp/gcloud.sum \
     && rm /tmp/gcloud.sum \
-    && tar -xzf /tmp/gcloud.tgz -C /opt \
+    && tar -xzf /tmp/gcloud.tgz -C /opt --no-same-owner --no-same-permissions \
     && rm /tmp/gcloud.tgz \
     && /opt/google-cloud-sdk/install.sh \
         --quiet \
