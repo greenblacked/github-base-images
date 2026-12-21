@@ -103,6 +103,10 @@ jobs:
   # ${{ }} interpolation into run blocks, over-broad permissions, unpinned
   # actions, cache poisoning, artifact leakage. actionlint (in build-and-push.yml)
   # checks that a workflow is *valid*; zizmor checks that it is *safe*.
+  #
+  # Reported, except zizmor's supply-chain audits, which gate and make this a
+  # required check: see "Supply-chain audit (gate)" below and the amendment of
+  # 2026-12-21 in docs/adr/0003-gates-vs-reports.md.
   workflow-audit:
     name: Workflow security audit
     runs-on: ubuntu-latest
@@ -137,17 +141,64 @@ jobs:
       # Reported, not gating. The findings still reach the Security tab via the
       # SARIF upload below, and the `zizmor` check run there reflects them --
       # this step staying green only means the audit ran, not that it was clean.
+      # The gate on the supply-chain audits is the next step.
       #
       # Runs on zizmor's DEFAULT policy, including hash-pin for `uses:` -- every
       # action in this repo is pinned by commit SHA, so there is no carve-out
       # any more. If this starts flagging unpinned-uses again, someone added a
       # tag-pinned action; pin it rather than relaxing the policy.
+      #
+      # ONLINE: GH_TOKEN is what lets zizmor run the audits that ask GitHub
+      # about each pinned action -- impostor-commit (the SHA is in the named
+      # repository, not a fork), ref-version-mismatch (the SHA is the `# vX`
+      # comment's tag), known-vulnerable-actions. Without a token zizmor
+      # skips them without a word. The job's `contents: read` is enough: it
+      # only reads public repositories.
       - name: Run zizmor
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           zizmor --version
-          zizmor --format sarif . > zizmor.sarif || true
-          zizmor --format plain . || true
+          zizmor --config .github/zizmor.yml --format sarif . > zizmor.sarif || true
+          zizmor --config .github/zizmor.yml --format plain . || true
+
+      # Gates, on the audits that say who an action really is -- and only
+      # those: impostor-commit, ref-version-mismatch, known-vulnerable-actions,
+      # unpinned-uses, and forbidden-uses (the owners in .github/zizmor.yml).
+      # These are the checks no other job makes, on the bumps that merge into
+      # build-image.yml, which can write packages, attestations and its OIDC
+      # token: dependency review sees an advisory on the version, not a SHA
+      # that belongs to a fork or does not match its comment. Every one has a
+      # fix that is a commit here (re-pin, or revert the bump), so it passes
+      # the test in docs/adr/0003. The rest of zizmor's policy stays reported
+      # above. scripts/zizmor-gate.sh does the filtering.
+      #
+      # Fails closed: no token, or a run that could not finish (GitHub API
+      # error, a SHA the audit could not look up), is a red job, not a pass.
+      # zizmor aborts the whole run on an API error rather than skipping an
+      # audit, so a clean exit here means every audit ran. Tried twice, 30
+      # seconds apart, since a rate limit or a 5xx is the usual cause.
+      - name: Supply-chain audit (gate)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::no GH_TOKEN: zizmor would skip its online audits"
+            exit 1
+          fi
+          for attempt in 1 2; do
+            if zizmor --no-progress --no-exit-codes --config .github/zizmor.yml --format json . > zizmor.json; then
+              break
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              echo "::error::zizmor could not complete its online audits twice; see the log above"
+              exit 1
+            fi
+            echo "::warning::zizmor failed (attempt $attempt); retrying in 30s"
+            sleep 30
+          done
+          scripts/zizmor-gate.sh zizmor.json
 
       - name: Upload SARIF to code scanning
         if: always()
@@ -308,6 +359,42 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Is main still protected the way this repository expects? The ruleset is
+      # a repository setting, not a file, so nothing in a pull request can
+      # change it or be gated on it; what can be done is to notice when it
+      # differs from .github/ruleset-expected.json -- a required check with no
+      # integration (any app, or any user with write access, can then report a
+      # status of that name), a merge method other than squash, a check or a
+      # rule that is gone. Reported as warnings and a summary, never failed,
+      # and a read that fails is a warning too: this job runs on main, the
+      # schedule and dispatch, and is no required check.
+      - name: Report ruleset drift
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" > "$RUNNER_TEMP/rules.json"; then
+            echo "::warning::could not read the rules on main; ruleset drift not checked"
+            exit 0
+          fi
+          rc=0
+          ./scripts/check-ruleset.sh "$RUNNER_TEMP/rules.json" .github/ruleset-expected.json > "$RUNNER_TEMP/drift.txt" || rc=$?
+          # Rule and check names come from the API, so each is printed on a
+          # line of its own, after a fixed `::warning ...::` prefix: a name
+          # can add words to an annotation, never a command of its own.
+          case "$rc" in
+            0) cat "$RUNNER_TEMP/drift.txt" ;;
+            1) {
+                 echo "### Ruleset drift on main"
+                 echo
+                 echo "The rules GitHub applies to main differ from \`.github/ruleset-expected.json\`. Fix the \`main\` ruleset in *Settings, Rules* (docs/security.md, \"Required checks\"); nothing here fails over it."
+                 echo
+                 sed 's/^/- /' "$RUNNER_TEMP/drift.txt"
+               } >> "$GITHUB_STEP_SUMMARY"
+               while IFS= read -r line; do echo "::warning title=Ruleset drift::$line"; done < "$RUNNER_TEMP/drift.txt" ;;
+            *) echo "::warning::the ruleset drift check could not compare (exit $rc): $(tr '\n' ' ' < "$RUNNER_TEMP/drift.txt")" ;;
+          esac
 
       - name: Download the Scorecard result
         id: download

@@ -1,6 +1,6 @@
 # 0003 — Security gates block only what this repo can fix
 
-**Status:** accepted; the part about library vulnerabilities is superseded by [0006](0006-gate-on-fixable-library-vulnerabilities.md); what is uploaded to code scanning is amended on [2026-10-14](#amendment-2026-10-14-code-scanning-shows-only-actionable-findings)
+**Status:** accepted; the part about library vulnerabilities is superseded by [0006](0006-gate-on-fixable-library-vulnerabilities.md); what is uploaded to code scanning is amended on [2026-10-14](#amendment-2026-10-14-code-scanning-shows-only-actionable-findings); the zizmor audit of who an action really is gates from [2026-12-21](#amendment-2026-12-21-the-supply-chain-identities-of-actions-gate)
 
 ## Decision
 
@@ -9,7 +9,8 @@ Three checks gate publishing: **fixable HIGH/CRITICAL OS-package vulnerabilities
 working tree via `security.yml`), and **mirror integrity** — the `mirror` job fails the run if an
 upstream tag cannot be resolved to a digest, or if the mirrored copy does not resolve back to that
 same digest (see [0001](0001-mirror-upstream-bases.md), "Digest control"). Everything else —
-library vulnerabilities, Dockerfile misconfiguration, license findings, the zizmor workflow audit,
+library vulnerabilities, Dockerfile misconfiguration, license findings, the zizmor workflow audit
+(but see the [2026-12-21 amendment](#amendment-2026-12-21-the-supply-chain-identities-of-actions-gate)),
 the git-history secret scan, the OSV scan of the SBOM — is **reported**: printed to logs, kept as
 90-day artifacts, and uploaded to code scanning, but never red.
 
@@ -252,6 +253,43 @@ days later means its image has stopped uploading.
   `security-report-<image>-<arch>` (Trivy JSON, table and inventory SARIF) and
   `osv-report-<image>-<arch>`, kept 90 days. The build log prints the full table.
 - The alerts report's job log lists every actionable alert, one line each, capped at 200 lines.
+
+## Amendment (2026-12-21): the supply-chain identities of actions gate
+
+**Decision:** five of zizmor's audits now **gate**, in `security.yml`'s "Workflow security audit"
+job, and that job is a required check: `impostor-commit`, `ref-version-mismatch`,
+`known-vulnerable-actions`, `unpinned-uses` and `forbidden-uses`. They are the ones that answer
+*who is this action, really*: the pinned SHA belongs to the named repository and not to a fork,
+it is the commit of the tag its `# vX` comment names, its version has no published advisory, it
+is pinned at all, and its owner is on the allowlist in `.github/zizmor.yml`. Every other zizmor
+finding stays reported, as above: template injection, permissions, cache poisoning and the rest
+are best-practice pressure, applied through the Security tab.
+
+**Why this one passes the test above.** Until now the audit ran offline, with no token, so the
+audits that ask GitHub never ran, and the job could not go red. Dependency review looks at
+advisories on the version a PR adds; nothing checked that a pinned SHA is upstream's, and those
+are the bumps that merge into `build-image.yml`, which holds `packages: write`,
+`attestations: write` and `id-token: write`. Red always has an action this repository can take:
+re-pin, revert the bump, or admit a new owner to `zizmor.yml` in a reviewed diff. The pinned
+zizmor (1.33.1) reports none of the five on the tree as it was when this was written.
+
+**Fail closed, and not widened:**
+
+- A run that cannot complete (no token, a GitHub API error, a SHA the audit cannot look up) fails
+  the job after one retry: zizmor aborts the whole run on an API error rather than skipping an
+  audit, so a pass means every online audit ran.
+- The gate is a filter over zizmor's JSON by audit id (`scripts/zizmor-gate.sh`): 1.33.1 has no
+  per-audit selection, and gating its whole default policy would contradict the rule above.
+- `lint` refuses an inline `# zizmor: ignore[…]` or an `ignore:` in the config for these five, so
+  a finding cannot be silenced in the diff that introduces it. The ignores that exist
+  (`self-repository`, `dangerous-triggers`, `bot-conditions`) are for other audits.
+- `make lint` runs the two offline audits locally; the three online ones can only run in CI.
+- `Workflow security audit` is the fifth required check (`CI result`, `Repository secret scan`,
+  `CodeQL (workflows)`, `Dependency review`, and it). [0007](0007-automatic-updates.md),
+  [0008](0008-self-updating.md) and [0009](0009-image-lifecycle.md) are left as written and say
+  four; the list in [docs/security.md](../security.md#required-checks), `CHECK_WORKFLOWS` in the
+  three bot scripts and `.github/ruleset-expected.json` are the current one. Requiring it in the
+  ruleset is a repository setting, which the owner makes.
 
 ## Revisit if
 

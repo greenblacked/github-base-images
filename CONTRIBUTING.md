@@ -38,7 +38,7 @@ shellcheck, hadolint and actionlint on the versions pinned in `scripts/lint.sh`
 [PR validation and linting](docs/pipeline.md#pr-validation-and-linting)), the
 `images.json` cross-check, the
 [vulnerability exceptions](docs/security.md#vulnerability-exceptions) check, and a
-best-effort zizmor workflow audit. Engines are downloaded
+zizmor workflow audit (reported, except the supply-chain audits that gate). Engines are downloaded
 once into the git-ignored `.lint-cache/` as checksum-verified release binaries.
 
 ## Adding another image
@@ -124,7 +124,7 @@ distinguishable from a broken check.
 **Bumps make themselves.** The daily [pin bump](.github/workflows/pin-bump.yml) job opens one PR
 per drifted tool whose release is at least seven days old, with the version and its checksums
 rewritten from the vendor's own published files, and dispatches CI on it. Every one merges itself
-once all four required checks are green and is published straight away. A release whose date
+once all five required checks are green and is published straight away. A release whose date
 cannot be read is not bumped at all until it can be. One with no vendor checksum or a major
 version is labelled `needs-review` for information, and merges only once its PR has carried that
 version for seven days (its first-seen date, recorded in the PR body and kept across the daily
@@ -144,7 +144,8 @@ pinned in `scripts/lint.sh` with their per-platform checksums as named variables
 same way.
 
 A tool a workflow step downloads itself (gitleaks in `security.yml`, osv-scanner in
-`build-image.yml`) is pinned in `.github/tool-pins.env`, never in the workflow: the pin-bump bot
+`build-image.yml`), or a container image one runs (the BuildKit daemon and the SBOM generator, by
+index digest: `BUILDKIT_*` and `SBOM_SCANNER_*`, read by `scripts/buildx-pins.sh`), is pinned in `.github/tool-pins.env`, never in the workflow: the pin-bump bot
 pushes with the workflow token, and GitHub refuses that token any change under
 `.github/workflows/`. The file is plain `KEY=value` lines; each step reads its keys from the
 checkout with a strict grep (exactly one line, a dotted version or a 64-hex sha256) and fails

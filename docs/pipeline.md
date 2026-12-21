@@ -48,7 +48,8 @@ upstream's tag, or a `Dockerfile.ci`'s `ARG BASE_IMAGE` default is not the entry
 
 Builds then use the mirror, so they do not depend on Docker Hub availability or rate limits. The
 Dockerfile takes a `BASE_IMAGE` build arg that defaults to upstream, so local builds still work
-without authenticating to `ghcr.io`; CI overrides it with the mirror.
+without authenticating to `ghcr.io`; CI overrides it with the mirror — on `main`, with the mirror
+**by the digest the `mirror` job just verified** (below), not by its tag.
 
 **The copy is by digest, not by tag.** The `mirror` job resolves each upstream tag to a digest
 first, mirrors that exact digest (not the tag a second time), and then verifies the mirror
@@ -61,6 +62,15 @@ records one `{upstream, tag, digest}` object per distinct base — into the run 
 machine-readable **`bases` artifact** (`bases.json`), the mirror-boundary counterpart to
 [`digests.json`](#digests-and-digestsjson) — so "were we affected by an upstream compromise during
 window X" is answerable later without a rebuild.
+
+**And the build is `FROM` that digest.** The `mirror` job also outputs, per mirror tag, the
+reference it verified — `ghcr.io/greenblacked/mirror-node@sha256:…` — and `build-and-push.yml`
+hands it to each image's `build-image.yml` call as `base_ref`. On `main` that is the build's base,
+the one the test build, the push and the gate's base-image baseline all use, and a step before the
+build fails the job unless it is exactly such a reference: no re-resolving the mirror tag (which a
+concurrent run on `main` could have re-mirrored), no fallback to the floating tag if the baseline
+lookup fails. Pull requests and other branches, where the `mirror` job does not run, still build
+from the upstream tag and never touch the mirror.
 
 This is deliberately scoped to the mirror boundary only. The Dockerfiles' `ARG BASE_IMAGE`
 defaults (`python:3.13`, `node:22`, `golang:1`, …) stay tag-based on purpose — that's what lets
@@ -114,7 +124,7 @@ can only propose a different runtime line, which it is told to ignore, so base i
 the daily rebuild instead ([Automatic updates](#automatic-updates)). Because PR validation runs
 the full build/test/scan stack, a Dependabot bump arrives pre-verified, and it then merges itself.
 
-Which four checks a pull request is merged on, and why `CI result` stands in for every per-image
+Which five checks a pull request is merged on, and why `CI result` stands in for every per-image
 job, is in [Required checks](security.md#required-checks).
 
 ## Which images a run builds
@@ -258,8 +268,9 @@ as a third of a change.
 The tools installed as pinned release binaries — Terraform, kubectl, the AWS CLI, the Docker
 client, gcloud, Composer, Playwright, npm, the json gem in `ci-ruby40`, the five scanners in
 `ci-security` (and the second gitleaks in `security.yml`), the osv-scanner binary the pipeline
-itself runs (those two pinned in `.github/tool-pins.env`, which the workflows read), and the
-hadolint and actionlint engines in `scripts/lint.sh` — were the gap: nothing
+itself runs (those two pinned in `.github/tool-pins.env`, which the workflows read), the
+BuildKit daemon and the SBOM generator image every buildx step runs (the same file, by digest), and
+the hadolint and actionlint engines in `scripts/lint.sh` — were the gap: nothing
 read them, so they moved only when a human remembered. An audit found six behind at once.
 
 [pin-drift.yml](../.github/workflows/pin-drift.yml) closes that gap. Daily, it compares every
@@ -310,7 +321,9 @@ place move together: kubectl in `ci-tools` and `ci-cloud`, Composer in every PHP
 in `ci-security` and `.github/tool-pins.env` (the copy `security.yml` runs), npm and Playwright in
 every Node image. No bump-managed pin lives under `.github/workflows/`: the bot pushes with the
 workflow token, which GitHub refuses for any change to a workflow file, so a tool a workflow step
-downloads itself (gitleaks in `security.yml`, osv-scanner in `build-image.yml`) is pinned in
+downloads itself (gitleaks in `security.yml`, osv-scanner in `build-image.yml`), and each container
+image a step runs (BuildKit, the SBOM generator: [BuildKit and the SBOM
+generator](security.md#buildkit-and-the-sbom-generator)), is pinned in
 `.github/tool-pins.env` as plain `KEY=value` lines, and the step reads it from its checkout: exactly
 one line per key, a value of the right shape, or the step fails. `bump-pins.sh --check` (run by
 lint) refuses a pin under `.github/workflows/`. Which images carry a
@@ -380,7 +393,7 @@ also runs on a dispatch from any branch but `main`, comparing it with `main`
   branch by dispatch. GitHub starts no `workflow_run` for a run that a `GITHUB_TOKEN` dispatch
   started, which is how every bot branch's CI is started, so the `workflow_run` trigger never
   sees these. A dispatch made with `GITHUB_TOKEN` does start a run. Whichever of the two finishes
-  second finds all four checks complete;
+  second finds all five checks complete;
 - **daily backstops:** the scheduled rebuild on `main`, pin bump and image lifecycle each dispatch
   it at their end;
 - **`workflow_run`**, when Build and Push or Security finishes on a pull request or on `main`
@@ -394,8 +407,9 @@ Dependabot, and every `pin-bump/*` and `lifecycle/*` PR by `github-actions[bot]`
 (squash, leased to the head commit it checked) when:
 
 - every commit on the branch is the bot's own, by author and committer;
-- the latest run of `CI result`, `Repository secret scan`, `CodeQL (workflows)` and
-  `Dependency review` on the head commit each completed with success;
+- the latest run of `CI result`, `Repository secret scan`, `CodeQL (workflows)`,
+  `Dependency review` and `Workflow security audit` on the head commit each completed with
+  success;
 - the branch merges cleanly. GitHub answers that as yes, no, or not computed yet (`mergeable:
   null`), and every merge moves `main`, which sends every other open PR back to "not computed
   yet". So a green PR whose answer is not computed yet is read again after 2, 4, 8 and 16
