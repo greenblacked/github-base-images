@@ -153,6 +153,7 @@ az-cryptography | ci-cloud/az-overrides.txt       | cryptography       | pypi   
 az-pyopenssl | ci-cloud/az-overrides.txt          | pyopenssl          | pypi      | pyOpenSSL
 az-urllib3 | ci-cloud/az-overrides.txt            | urllib3            | pypi      | urllib3
 az-oauthlib | ci-cloud/az-overrides.txt           | oauthlib           | pypi      | oauthlib
+az-semver  | ci-cloud/az-overrides.txt            | semver             | pypi      | semver
 zizmor     | .github/zizmor-requirements.txt      | zizmor             | pypi      | zizmor
 '
 
