@@ -609,6 +609,14 @@ note "zizmor supply-chain gate: offline tests and configuration"
       esac
     done < <(grep -E '^[[:space:]]+(if .*; then )?zizmor ' "$wf" | sed -E 's/^[[:space:]]+//' || true)
   done
+  # Both gate runs (CI online, lint offline) are strict about collection: a
+  # workflow zizmor cannot validate is a failure, not a skipped file.
+  for f in .github/workflows/security.yml scripts/lint.sh; do
+    # shellcheck disable=SC2016 # a literal "$zizmor_bin" in the pattern
+    if grep -E '(^|[[:space:]"])(zizmor|"\$zizmor_bin") .*--no-exit-codes' "$f" | grep -vq -- '--strict-collection'; then
+      err "$f: a gate zizmor run (--no-exit-codes) without --strict-collection"
+    fi
+  done
   # The gate step cannot silently become a report: no continue-on-error, and
   # it still runs the gate script.
   awk '/^      - name: Supply-chain audit \(gate\)/ { on = 1; next }
@@ -720,14 +728,29 @@ fi
 if [ -n "$zizmor_bin" ]; then
   "$zizmor_bin" --no-progress --offline --config .github/zizmor.yml . || true
   # --no-exit-codes: a finding is not an exit status here, only a run that
-  # could not finish is, and that fails the check. Logs go to stderr, JSON to
-  # stdout.
-  if "$zizmor_bin" --no-progress --offline --no-exit-codes --config .github/zizmor.yml --format json . \
+  # could not finish is, and that fails the check. --strict-collection: a
+  # workflow zizmor cannot validate is a failed run, not a warning and a file
+  # that no audit looked at. Logs go to stderr, JSON to stdout.
+  if "$zizmor_bin" --no-progress --offline --no-exit-codes --strict-collection --config .github/zizmor.yml --format json . \
        > "$CACHE/zizmor-offline.json" 2> "$CACHE/zizmor-offline.err"; then
     ./scripts/zizmor-gate.sh "$CACHE/zizmor-offline.json" || fail=1
   else
     cat "$CACHE/zizmor-offline.err"; echo "error: zizmor did not complete"; fail=1
   fi
+  # Planted defect: a workflow with an unpinned action and one value the schema
+  # rejects must make --strict-collection fail, not pass with a warning (the
+  # gate has no findings to read in a file that was never audited).
+  zizmor_plant=$(mktemp -d "$CACHE/zizmor-plant.XXXXXX")
+  mkdir -p "$zizmor_plant/.github/workflows"
+  printf '%s\n' 'on: push' 'jobs:' '  j:' '    runs-on: ubuntu-latest' '    timeout-minutes: abc' \
+    '    steps:' '      - uses: evil/thing@v1' > "$zizmor_plant/.github/workflows/planted.yml"
+  if "$zizmor_bin" --no-progress --offline --no-exit-codes --strict-collection --config .github/zizmor.yml \
+       --format json "$zizmor_plant" > "$zizmor_plant/out.json" 2> "$zizmor_plant/err.txt"; then
+    echo "error: zizmor --strict-collection passed a workflow it could not validate; the gate would skip such files"; fail=1
+  else
+    echo "zizmor --strict-collection rejects an unvalidatable workflow (planted defect)"
+  fi
+  rm -rf "$zizmor_plant"
 elif [ -n "$zizmor_version" ]; then
   echo "zizmor $zizmor_version not available -- skipped (Linux: python3 with venv and pip; elsewhere: zizmor $zizmor_version on PATH)"
 fi

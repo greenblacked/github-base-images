@@ -445,8 +445,10 @@ daily, on every push and pull request, and on a dispatch.
   that belongs to a fork — and each has a fix that is a commit here: re-pin, revert the bump, or
   admit a new owner in `zizmor.yml` in the same reviewed diff
   ([ADR 0003, amendment of 2026-12-21](adr/0003-gates-vs-reports.md#amendment-2026-12-21-the-supply-chain-identities-of-actions-gate)).
-  The gate fails closed: no token, or an online audit that could not complete (zizmor aborts the
-  whole run on a GitHub API error rather than skipping one), is a red job after one retry.
+  The gate fails closed: no token, an online audit that could not complete (zizmor aborts the
+  whole run on a GitHub API error rather than skipping one), or a workflow zizmor cannot validate
+  (`--strict-collection`; without it the file is skipped with a warning and no audit runs on it), is
+  a red job after one retry.
   [`scripts/zizmor-gate.sh`](../scripts/zizmor-gate.sh) does the filtering, and `lint` refuses an
   inline `# zizmor: ignore[…]` or an `ignore:` in `zizmor.yml` for any of the five, so a finding
   cannot be silenced in the diff that introduces it. `make lint` runs the two offline ones

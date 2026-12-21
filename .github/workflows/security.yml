@@ -177,8 +177,11 @@ jobs:
       # Fails closed: no token, or a run that could not finish (GitHub API
       # error, a SHA the audit could not look up), is a red job, not a pass.
       # zizmor aborts the whole run on an API error rather than skipping an
-      # audit, so a clean exit here means every audit ran. Tried twice, 30
-      # seconds apart, since a rate limit or a 5xx is the usual cause.
+      # audit, and --strict-collection makes a workflow it cannot validate
+      # (a schema it does not know, a key it rejects) abort it too, instead of
+      # a warning and a file that silently drops out of every audit. So a
+      # clean exit here means every audit ran on every workflow. Tried twice,
+      # 30 seconds apart, since a rate limit or a 5xx is the usual cause.
       - name: Supply-chain audit (gate)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -188,7 +191,7 @@ jobs:
             exit 1
           fi
           for attempt in 1 2; do
-            if zizmor --no-progress --no-exit-codes --config .github/zizmor.yml --format json . > zizmor.json; then
+            if zizmor --no-progress --no-exit-codes --strict-collection --config .github/zizmor.yml --format json . > zizmor.json; then
               break
             fi
             if [ "$attempt" -eq 2 ]; then
