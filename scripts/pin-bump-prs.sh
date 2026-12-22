@@ -94,11 +94,12 @@ readonly LABEL=needs-review
 # --refresh-keys): branch pin-bump/signing-keys, title "Refresh vendor
 # signing keys", `auto`, so it merges once green like any verified bump.
 readonly KEYS_UNIT=signing-keys
-# The four required checks (docs/security.md, "Required checks") -- the ones
+# The five required checks (docs/security.md, "Required checks") -- the ones
 # merge-bot-prs.sh merges on -- and which workflow reports each, for
 # re-dispatching the one whose checks never ran.
 readonly CHECK_WORKFLOWS=("CI result|build-and-push.yml" "Repository secret scan|security.yml"
-  "CodeQL (workflows)|security.yml" "Dependency review|security.yml")
+  "CodeQL (workflows)|security.yml" "Dependency review|security.yml"
+  "Workflow security audit|security.yml")
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 base=${BASE_BRANCH:-main}
@@ -405,9 +406,9 @@ one_unit() {
     if [ -n "$urls" ]; then echo "$urls"; else echo "- none published: this download is not checksum-verified"; fi
     echo
     if [ "$class" = auto ]; then
-      echo "This PR **merges itself** (squash) once all four required checks pass on its head commit, and"
+      echo "This PR **merges itself** (squash) once all five required checks pass on its head commit, and"
     else
-      echo "This PR **merges itself** (squash) once all four required checks pass on its head commit and its"
+      echo "This PR **merges itself** (squash) once all five required checks pass on its head commit and its"
       echo "${cooldown_days}-day first-seen cooldown is over ($eligible), and"
     fi
     echo "the image publishes right after. It will not merge red. Add the \`hold\` label to stop it."

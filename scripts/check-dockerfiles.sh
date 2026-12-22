@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static checks over Dockerfile text that hadolint has no rule for. Gating, in
-# the lint job (scripts/lint.sh section 18), so a violation is a red lint on the
+# the lint job (scripts/lint.sh section 21), so a violation is a red lint on the
 # pull request that adds it.
 #
 #   ./scripts/check-dockerfiles.sh [Dockerfile...]     # default: ci-*/Dockerfile.ci

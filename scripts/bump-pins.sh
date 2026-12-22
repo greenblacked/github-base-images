@@ -15,7 +15,7 @@
 # kubectl (ci-tools + ci-cloud), Composer (every PHP image), gitleaks
 # (ci-security + .github/tool-pins.env, the copy security.yml runs), npm and
 # Playwright (every Node image), and the
-# brace-expansion and undici copies swapped into npm's tree (every Node image;
+# brace-expansion, undici and tar copies swapped into npm's tree (every Node image;
 # check-pins.sh resolves those within their current major).
 #
 # A pin written `*/Dockerfile.ci:KEY` is every image in .github/images.json
@@ -268,9 +268,17 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 #                            arm64 CPython can install; a pin in a `.txt`
 #                            requirements file is rewritten with them as
 #                            `--hash=` lines, for pip --require-hashes
+#             oci            a container image pinned as <version> + the
+#                            digest of its multi-platform index, as Docker Hub
+#                            publishes it for that tag (an OCI row below).
+#                            Nothing is downloaded: the image is pulled by
+#                            that digest at build time, so a tag moved
+#                            afterwards changes nothing
 # release date (for the cooldown):
 #             github:<owner/repo>:<tag>, hashicorp:<product>, npm:<package>,
-#             rubygems:<gem>, pypi:<project>, or first-seen (no vendor date:
+#             rubygems:<gem>, pypi:<project>, dockerhub:<repo>:<tag> (when
+#             Docker Hub says the tag was last pushed, so a tag that is moved
+#             restarts the clock), or first-seen (no vendor date:
 #             the pin-bump PR's own first-seen clock is the cooldown)
 #
 # A pin is `file:KEY`: a Dockerfile `ARG KEY=`, a shell or env-file `KEY=`, a
@@ -295,11 +303,13 @@ az-cryptography | az-cryptography | ci-cloud/az-overrides.txt:cryptography | pyp
 az-pyopenssl | az-pyopenssl       | ci-cloud/az-overrides.txt:pyopenssl | pypi:pyOpenSSL | pypi:pyOpenSSL | https://pypi.org/project/pyOpenSSL/{v}/
 az-urllib3  | az-urllib3          | ci-cloud/az-overrides.txt:urllib3 | pypi:urllib3 | pypi:urllib3 | https://pypi.org/project/urllib3/{v}/
 az-oauthlib | az-oauthlib         | ci-cloud/az-overrides.txt:oauthlib | pypi:oauthlib | pypi:oauthlib | https://pypi.org/project/oauthlib/{v}/
+az-semver   | az-semver           | ci-cloud/az-overrides.txt:semver | pypi:semver | pypi:semver | https://pypi.org/project/semver/{v}/
 zizmor      | zizmor              | .github/zizmor-requirements.txt:zizmor | pypi:zizmor | pypi:zizmor | https://pypi.org/project/zizmor/{v}/
 playwright  | playwright          | */Dockerfile.ci:PLAYWRIGHT_VERSION | npm:playwright | npm:playwright | https://www.npmjs.com/package/playwright/v/{v}
 npm         | npm                 | */Dockerfile.ci:NPM_VERSION | npm:npm | npm:npm | https://www.npmjs.com/package/npm/v/{v}
 npm-brace-expansion | npm-brace-expansion | */Dockerfile.ci:NPM_BRACE_EXPANSION_VERSION | npm:brace-expansion | npm:brace-expansion | https://www.npmjs.com/package/brace-expansion/v/{v}
 npm-undici  | npm-undici          | */Dockerfile.ci:NPM_UNDICI_VERSION | npm:undici | npm:undici | https://www.npmjs.com/package/undici/v/{v}
+npm-tar     | npm-tar             | */Dockerfile.ci:NPM_TAR_VERSION | npm:tar | npm:tar | https://www.npmjs.com/package/tar/v/{v}
 composer    | composer            | */Dockerfile.ci:COMPOSER_VERSION | attested | github:composer/composer:{v} | https://github.com/composer/composer/releases/tag/{v}
 trivy       | trivy               | ci-security/Dockerfile.ci:TRIVY_VERSION | sums | github:aquasecurity/trivy:v{v} | https://github.com/aquasecurity/trivy/releases/tag/v{v}
 syft        | syft                | ci-security/Dockerfile.ci:SYFT_VERSION | sums | github:anchore/syft:v{v} | https://github.com/anchore/syft/releases/tag/v{v}
@@ -309,6 +319,8 @@ gitleaks    | gitleaks,gitleaks-workflow | ci-security/Dockerfile.ci:GITLEAKS_VE
 migrate     | migrate             | ci-db/Dockerfile.ci:MIGRATE_VERSION | sums | github:golang-migrate/migrate:v{v} | https://github.com/golang-migrate/migrate/releases/tag/v{v}
 osv-scanner | osv-scanner         | .github/tool-pins.env:OSV_SCANNER_VERSION | sums | github:google/osv-scanner:v{v} | https://github.com/google/osv-scanner/releases/tag/v{v}
 json        | json                | */Dockerfile.ci:JSON_VERSION | rubygems:json | rubygems:json | https://rubygems.org/gems/json/versions/{v}
+buildkit    | buildkit            | .github/tool-pins.env:BUILDKIT_VERSION | oci | dockerhub:moby/buildkit:v{v} | https://github.com/moby/buildkit/releases/tag/v{v}
+sbom-scanner | sbom-scanner        | .github/tool-pins.env:SBOM_SCANNER_VERSION | oci | dockerhub:docker/buildkit-syft-scanner:{v} | https://hub.docker.com/r/docker/buildkit-syft-scanner/tags
 hadolint    | hadolint            | scripts/lint.sh:HADOLINT_VERSION | sums | github:hadolint/hadolint:v{v} | https://github.com/hadolint/hadolint/releases/tag/v{v}
 actionlint  | actionlint          | scripts/lint.sh:ACTIONLINT_VERSION | sums | github:rhysd/actionlint:v{v} | https://github.com/rhysd/actionlint/releases/tag/v{v}
 '
@@ -363,6 +375,19 @@ awscli   | ci-tools/Dockerfile.ci:AWSCLI_SHA256_ARM64 | https://awscli.amazonaws
 gcloud   | ci-cloud/Dockerfile.ci:GCLOUD_SHA256_AMD64 | https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-{v}-linux-x86_64.tar.gz
 gcloud   | ci-cloud/Dockerfile.ci:GCLOUD_SHA256_ARM64 | https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-{v}-linux-arm.tar.gz
 composer | */Dockerfile.ci:COMPOSER_SHA256            | $GH/composer/composer/releases/download/{v}/composer.phar
+"
+
+# unit | file:KEY the index digest is written to | Docker Hub repository | tag
+#
+# For an `oci` unit: the sha256 (without `sha256:`) of the multi-platform image
+# index Docker Hub serves for that tag -- what `docker buildx imagetools
+# inspect` prints as Digest, and what the workflows then pull by (scripts/
+# buildx-pins.sh). Read from Hub's tag record, whose media type must be an
+# image index: a single-platform digest would fail on the other architecture
+# at build time, not here.
+readonly OCI="
+buildkit     | .github/tool-pins.env:BUILDKIT_SHA256     | moby/buildkit                 | v{v}
+sbom-scanner | .github/tool-pins.env:SBOM_SCANNER_SHA256 | docker/buildkit-syft-scanner | {v}
 "
 
 # unit | file:KEY the version string is written to | repository | suite
@@ -1249,6 +1274,11 @@ release_date() {
       body=$(get_cached "https://rubygems.org/api/v1/versions/$rest.json") || rc=$?
       [ "$rc" -eq 0 ] || return "$rc"
       jq -r --arg v "$v" '[.[] | select(.number == $v and .platform == "ruby")][0].created_at // empty' <<<"$body" ;;
+    dockerhub)
+      repo=${rest%%:*}; tag=$(subst "${rest#*:}" "$v")
+      body=$(get_cached "https://hub.docker.com/v2/repositories/$repo/tags/$tag") || rc=$?
+      [ "$rc" -eq 0 ] || return "$rc"
+      jq -r '.tag_last_pushed // empty' <<<"$body" ;;
     pypi)
       body=$(get_cached "https://pypi.org/pypi/$rest/$v/json") || rc=$?
       [ "$rc" -eq 0 ] || return "$rc"
@@ -1710,6 +1740,32 @@ bump_unit() {
       is_sha256 "$gsha" || { fail_unit "$unit" "rubygems.org lists no sha256 for $gem $new"; return 0; }
       integrity_urls+=("https://rubygems.org/api/v1/versions/$gem.json")
       ;;
+    oci)
+      # The digest of the tag's multi-platform index, from Docker Hub's tag
+      # record. Only that: the image is pulled by this digest from then on.
+      local orepo otag odoc odigest
+      while IFS='|' read -r row_unit row_pin orepo otag; do
+        [ "$(trim "$row_unit")" = "$unit" ] || continue
+        orepo=$(trim "$orepo"); otag=$(subst "$(trim "$otag")" "$new")
+        surl="https://hub.docker.com/v2/repositories/$orepo/tags/$otag"
+        rc=0; odoc=$(get_cached "$surl") || rc=$?
+        if [ "$rc" -ne 0 ]; then
+          fail_unit "$unit" "could not read $surl (exit $rc); is $new a real tag of $orepo?"; return 0
+        fi
+        if ! odigest=$(jq -er '
+              if (.media_type // "" | test("^application/vnd\\.(oci\\.image\\.index\\.v1|docker\\.distribution\\.manifest\\.list\\.v2)\\+json$")) | not
+              then error("not an image index: \(.media_type // "no media type")")
+              elif (.digest // "" | test("^sha256:[0-9a-f]{64}$")) | not then error("no sha256 digest")
+              else .digest | ltrimstr("sha256:") end' <<<"$odoc" 2>"$tmp/oci.err"); then
+          fail_unit "$unit" "Docker Hub's record for $orepo:$otag has no usable index digest ($(tr '\n' ' ' < "$tmp/oci.err" | cut -c1-120))"; return 0
+        fi
+        integrity_urls+=("$surl")
+        for row in $(expand_pins "$(trim "$row_pin")"); do
+          edits+=("$row=$odigest")
+        done
+      done <<< "$OCI"
+      [ "${#integrity_urls[@]}" -gt 0 ] || { fail_unit "$unit" "integrity is 'oci' but no OCI rows"; return 0; }
+      ;;
     pypi:*)
       local project=${integrity#pypi:}
       if ! req_hashes=$(pypi_hashes "$project" "$new" 2>/dev/null) || [ -z "$req_hashes" ]; then
@@ -1748,6 +1804,7 @@ bump_unit() {
               [ -z "$signed" ] || reason="$reason, $signed" ;;
       attested) reason="sha256 of the vendor's release artifact, hashed from our download and pinned only after $signed" ;;
       apt)    reason="version string from the vendor's signed apt index, $signed; apt checks the same chain, and every .deb's hash, at build time" ;;
+      oci)    reason="index digest of the image's tag from Docker Hub's tag record; the workflows pull the image by that digest" ;;
       npm:*)  reason="npm registry sha512 integrity, verified by npm on install" ;;
       pypi:*) reason="sha256 of every linux wheel from PyPI's JSON API, installed with pip --require-hashes" ;;
       *)      reason="registry-published sha256" ;;
@@ -1899,6 +1956,26 @@ check_tables() {
       is_sha256 "$v" || complain "$u: downloaded checksum $p is '$v', not a sha256"
     done
   done <<< "$DOWNLOADS"
+  # An OCI row: an oci unit's, writing the sha256 of a Docker Hub image index
+  # for a tag built from the unit's version, and every oci unit has one.
+  local orepo2 otag2
+  while IFS='|' read -r u spec orepo2 otag2; do
+    u=$(trim "$u"); [ -n "$u" ] || continue
+    orepo2=$(trim "$orepo2"); otag2=$(trim "$otag2")
+    [ "$(unit_field "$u" 4 2>/dev/null || true)" = oci ] || complain "OCI row for $u, which is not an oci unit"
+    for p in $(expand_pins "$(trim "$spec")"); do
+      one_line "$p" "$u: image digest" || continue
+      is_sha256 "$v" || complain "$u: image digest $p is '$v', not a sha256"
+    done
+    printf '%s' "$orepo2" | grep -qxE '[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*' || complain "OCI row for $u: '$orepo2' is not a Docker Hub owner/repository"
+    printf '%s' "$otag2" | grep -qxE '[v]?\{v\}' || complain "OCI row for $u: tag '$otag2' is not {v} or v{v}"
+  done <<< "$OCI"
+  while IFS='|' read -r u _ _ integ _; do
+    u=$(trim "$u"); [ -n "$u" ] || continue
+    [ "$(trim "$integ")" = oci ] || continue
+    printf '%s\n' "$OCI" | awk -F'|' -v u="$u" '{ x = $1; gsub(/[[:space:]]/, "", x); if (x == u) f = 1 } END { exit !f }' \
+      || complain "$u: integrity is oci but there is no OCI row"
+  done <<< "$UNITS"
   # An APT row: an apt unit's, writing a Debian version string, from an https
   # repository, for both architectures the images are built for. Each one's
   # InRelease is a URL the unit reads, and must be signed inline (below).

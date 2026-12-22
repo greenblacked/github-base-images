@@ -420,9 +420,11 @@ just to a build artifact that expires after 90 days. These are the `unknown/unkn
 docker buildx imagetools inspect ghcr.io/greenblacked/ci-ruby34:trixie-v1
 ```
 
-`sbom: true` and `provenance: mode=max` are set on the push step only — the test build uses the
-docker exporter via `load:`, which cannot carry attestations. `imagetools create` preserves them
-into the final multi-arch index.
+`attests: type=sbom,generator=<pinned image>` and `provenance: mode=max` are set on the push step
+only — the test build uses the docker exporter via `load:`, which cannot carry attestations.
+`imagetools create` preserves them into the final multi-arch index. The SBOM generator
+(`docker/buildkit-syft-scanner`) and the BuildKit daemon that runs it are pinned by digest, like
+the tools in the images ([BuildKit and the SBOM generator](#buildkit-and-the-sbom-generator)).
 
 ### The published image is the tested image
 
@@ -477,10 +479,29 @@ daily, on every push and pull request, and on a dispatch.
   finding fails. The git history scan below uses gitleaks's own default allowlist.
 - **Workflow security audit** — `zizmor` checks whether the workflows are *safe*: template
   injection through `${{ }}` into `run:` blocks, over-broad permissions, unpinned actions, cache
-  poisoning. `actionlint` already checks they are *valid*; this is the other half. **Reported,
-  not gating**, and it runs on zizmor's default policy — including `hash-pin`, which every
-  action in this repo now satisfies: all `uses:` are pinned by commit SHA with the version in a
-  trailing comment, a form Dependabot understands and maintains.
+  poisoning. `actionlint` already checks they are *valid*; this is the other half. It runs
+  **online** (with the job's `GITHUB_TOKEN`, `contents: read`), which is what lets it ask GitHub
+  about every pinned action, and it runs on zizmor's default policy — including `hash-pin`, which
+  every action in this repo satisfies: all `uses:` are pinned by commit SHA with the version in a
+  trailing comment, a form Dependabot understands and maintains. The findings are **reported**
+  (SARIF, code scanning), except five audits that **gate**: `impostor-commit` (the SHA is in the
+  named repository, not a fork's), `ref-version-mismatch` (the SHA is the commit of the `# vX`
+  comment's tag), `known-vulnerable-actions`, `unpinned-uses`, and `forbidden-uses` (the action's
+  owner is on the allowlist in [.github/zizmor.yml](../.github/zizmor.yml): `actions`,
+  `aquasecurity`, `dependabot`, `docker`, `github`, `ossf`, `sigstore`). Those are the checks no
+  other job makes, on the bumps that merge into `build-image.yml`, which can write packages and
+  attestations and mint an OIDC token — dependency review sees an advisory on a version, not a SHA
+  that belongs to a fork — and each has a fix that is a commit here: re-pin, revert the bump, or
+  admit a new owner in `zizmor.yml` in the same reviewed diff
+  ([ADR 0003, amendment of 2026-12-21](adr/0003-gates-vs-reports.md#amendment-2026-12-21-the-supply-chain-identities-of-actions-gate)).
+  The gate fails closed: no token, an online audit that could not complete (zizmor aborts the
+  whole run on a GitHub API error rather than skipping one), or a workflow zizmor cannot validate
+  (`--strict-collection`; without it the file is skipped with a warning and no audit runs on it), is
+  a red job after one retry.
+  [`scripts/zizmor-gate.sh`](../scripts/zizmor-gate.sh) does the filtering, and `lint` refuses an
+  inline `# zizmor: ignore[…]` or an `ignore:` in `zizmor.yml` for any of the five, so a finding
+  cannot be silenced in the diff that introduces it. `make lint` runs the two offline ones
+  (`unpinned-uses`, `forbidden-uses`) locally; the online three run in CI only.
 - **CodeQL (`actions`)** — overlaps `zizmor` on purpose. `zizmor` is a rules engine over the YAML;
   CodeQL does dataflow, following an untrusted value from a trigger through expressions into a
   sink, which catches injection paths a pattern matcher reads as safe. `actions` is the only
@@ -549,7 +570,7 @@ before uploading it, driven by
 
 | Rule | Accepted where | Why |
 |---|---|---|
-| `PinnedDependenciesID` | the `FROM ${BASE_IMAGE}` line of every `ci-*/Dockerfile.ci` | the base is a tag by design — the verified mirror on `main`, upstream on pull requests, rebuilt daily ([0001](adr/0001-mirror-upstream-bases.md), [0007](adr/0007-automatic-updates.md), [0008](adr/0008-self-updating.md)) |
+| `PinnedDependenciesID` | the `FROM ${BASE_IMAGE}` line of every `ci-*/Dockerfile.ci` | the base is passed in as a build arg by design — the verified mirror, by digest, on `main`, the upstream tag on pull requests, rebuilt daily ([0001](adr/0001-mirror-upstream-bases.md), [0007](adr/0007-automatic-updates.md), [0008](adr/0008-self-updating.md)) |
 | `PinnedDependenciesID` | the `npm install --global "npm@${NPM_VERSION}"` line of every `ci-node*` | pinned by exact version, moved by the pin-bump bot; npm cannot take a hash |
 | `CodeReviewID` | rule-wide | one maintainer; automated PRs merge after the required checks ([0008](adr/0008-self-updating.md)) |
 | `FuzzingID` | rule-wide | Dockerfiles and shell: nothing to fuzz |
@@ -595,10 +616,10 @@ gone (the log's "matched no result" note says when).
 
 ## Required checks
 
-These four checks are what a pull request is merged on. The merge bot reads them itself on each
+These five checks are what a pull request is merged on. The merge bot reads them itself on each
 automated PR's head commit ([Automatic updates](pipeline.md#automatic-updates)), so it does not
 depend on the ruleset. The `main` ruleset (Settings → Rules → Rulesets → `main`) should require
-the same four for human pull requests:
+the same five for human pull requests:
 
 | Check | Workflow | What it covers |
 |---|---|---|
@@ -606,17 +627,19 @@ the same four for human pull requests:
 | `Repository secret scan` | Security | committed credentials in the working tree |
 | `CodeQL (workflows)` | Security | CodeQL `actions` analysis (reports findings to the Security tab; red when the analysis cannot run) |
 | `Dependency review` | Security | new dependencies with HIGH/CRITICAL advisories |
+| `Workflow security audit` | Security | zizmor's supply-chain audits over every `uses:`: impostor commits, version-comment mismatches, known-vulnerable actions, unpinned and forbidden actions |
 
 The per-image jobs can't be required by name, because which of them exist depends on the images a
 PR touches, and a required check that never reports blocks the PR forever. `CI result` is the one
 fixed name that stands for all of them. It always runs, and fails if any job that ran failed or
-was cancelled. `Git history secret scan` and `Workflow security audit` are left out: both run their
-scanner with `continue-on-error`, so they stay green even when the scan did not run, and requiring
-them would add checks that cannot go red. For the same reason Build and Push is not path-filtered
+was cancelled. `Git history secret scan` is left out: it runs its scanner with `continue-on-error`,
+so it stays green even when the scan did not run, and requiring it would add a check that cannot
+go red. `Workflow security audit` was left out for the same reason until its supply-chain audits
+became a gate that fails closed (above). For the same reason Build and Push is not path-filtered
 on pull requests: a PR that touches no image and no pipeline file runs lint and builds nothing,
 instead of not running at all.
 
-The merge bot merges an automated PR only when the latest GitHub Actions run of each of the four
+The merge bot merges an automated PR only when the latest GitHub Actions run of each of the five
 has completed with success on its head commit. Missing, still running, skipped, neutral,
 cancelled, failed or unreadable all mean it waits.
 
@@ -629,7 +652,34 @@ A green dispatched build is not a substitute for those runs. The merge bot repor
 base-branch policy as waiting with a warning, including when policy changes during the merge
 attempt; unexpected merge failures still fail the job.
 
-When a bot PR is blocked despite four successful head checks, inspect its **pull-request-triggered**
+**The ruleset's shape is recorded, and checked.** A required check is only as good as who may
+report it: one the ruleset names with no integration is satisfied by a status of that name from
+*any* GitHub App or any user with write access (no workflow here grants `statuses: write` or
+`checks: write`, so spoofing one takes a collaborator or another installed App — a low risk, but a
+settings change with no cost to close). And the ruleset allows merge commits and rebases as well as
+squash, though the merge bot only ever squashes, which keeps a pull request's intermediate commits
+out of `main`'s history. [`.github/ruleset-expected.json`](../.github/ruleset-expected.json)
+records what it should be — the five checks above, each bound to GitHub Actions
+(`integration_id` 15368), the four rule types, squash as the only merge method — and the
+`scorecard-upload` job in `security.yml` compares it with
+`repos/{owner}/{repo}/rules/branches/main` on `main`, the schedule and dispatch
+([`scripts/check-ruleset.sh`](../scripts/check-ruleset.sh)). Each difference is a warning
+annotation and a run-summary line, **report only**: the ruleset is a repository setting, not part
+of a pull request, so there is nothing for a red check to gate, and a read that fails is a warning
+too. Until the owner makes the settings change (below), the report lists the differences the
+repository starts with. The change itself:
+
+1. Settings → Rules → Rulesets → `main`: add `Workflow security audit` to the required checks, and
+   set the source of every required check to *GitHub Actions* (a missing source is the
+   "any app" case above).
+2. Same ruleset, *Require a pull request before merging*: allowed merge methods → *Squash* only.
+3. Settings → General → Pull Requests: untick *Allow merge commits* and *Allow rebase merging*, so
+   the repository setting agrees with the ruleset.
+
+If a required check is ever renamed, change it in the ruleset, `ruleset-expected.json` and
+`CHECK_WORKFLOWS` in the three bot scripts together.
+
+When a bot PR is blocked despite five successful head checks, inspect its **pull-request-triggered**
 Build and Push and Security runs. Review the exact head and workflow changes before approving
 pending runs. If only validation is intended, add `hold` to the PR **before** approving: completion
 of those runs can wake the merge bot, which otherwise merges an eligible green bot PR and publishes
@@ -719,7 +769,8 @@ from `security-events`. The pinned actionlint predates that permission, so
 ## Supply-chain pins
 
 Every action is pinned by commit SHA ([ADR 0004](adr/0004-sha-pinned-actions.md)), and every
-downloaded binary — the tools in the images and each lint engine — is checksum-verified. Wherever
+downloaded binary — the tools in the images and each lint engine — is checksum-verified, and the
+BuildKit daemon and SBOM generator the signing build runs on are pinned by digest. Wherever
 the vendor publishes a checksum, that is the one. The two that publish none (the AWS CLI and
 gcloud) carry a trust-on-first-use sha256 that `scripts/bump-pins.sh` records from its own
 download, after verifying AWS's signature for the AWS CLI; they are labelled as such, and listed
@@ -733,8 +784,8 @@ digest, and the phar's GPG signature, verify (below).
 
 The pins live in the Dockerfiles, in `scripts/lint.sh` (the lint engines), in the pip
 requirements files, and, for the two binaries a workflow step downloads itself (gitleaks for the
-git history scan in `security.yml`, osv-scanner in `build-image.yml`), in
-[.github/tool-pins.env](../.github/tool-pins.env). None is in a workflow file: the pin-bump bot
+git history scan in `security.yml`, osv-scanner in `build-image.yml`) and the two container images
+the buildx steps run (below), in [.github/tool-pins.env](../.github/tool-pins.env). None is in a workflow file: the pin-bump bot
 pushes with `GITHUB_TOKEN`, which GitHub refuses for any change under `.github/workflows/`, and
 `bump-pins.sh --check` (run by lint) fails a pin there. `tool-pins.env` is data, never sourced:
 each step takes exactly one `KEY=value` line per key, the value a dotted version or a 64-hex
@@ -879,3 +930,37 @@ the PR and enforced by the merge bot, which no one controlling the vendor's chan
 [ADR 0008](adr/0008-self-updating.md#amendment-2026-10-17-the-cooldown-fails-closed-and-has-a-clock-of-its-own)).
 Its pull requests and Dependabot's merge themselves once every required check passes, and publish
 straight away.
+
+### BuildKit and the SBOM generator
+
+BuildKit produces the layers, the SBOM and the provenance that `cosign` and `gh attestation
+verify` then vouch for, so a tag swapped under it would be invisible to every later check. Every
+`docker/setup-buildx-action` step (the mirror job, the build and merge jobs of `build-image.yml`,
+and the published-image audit) was running whatever the action's default builder image,
+`moby/buildkit:buildx-stable-1`, named that day, and the push generated its SBOM with whatever
+`docker/buildkit-syft-scanner:stable-1` named. Both are now exact references, version and index
+digest, in `tool-pins.env` (`BUILDKIT_VERSION`/`BUILDKIT_SHA256`,
+`SBOM_SCANNER_VERSION`/`SBOM_SCANNER_SHA256`):
+
+- [`scripts/buildx-pins.sh`](../scripts/buildx-pins.sh) reads them strictly — one `KEY=value` line
+  per key, a dotted version or 64 lowercase hex digits, nothing else — and prints
+  `moby/buildkit:v<version>@sha256:<digest>` and
+  `docker/buildkit-syft-scanner:<version>@sha256:<digest>`; each job runs it before setting up
+  buildx and passes the first as `driver-opts: image=…`, and the push passes the second as
+  `attests: type=sbom,generator=…` in place of `sbom: true`. The test build and the push share
+  one builder, so the layer comparison ([above](#the-published-image-is-the-tested-image)) still
+  compares like with like.
+- `check-pins.sh` reports drift on both (`buildkit`, `sbom-scanner`, newest stable tag on Docker
+  Hub), and `bump-pins.sh` moves each version with its digest in a pin-bump PR, as the `oci`
+  integrity kind: the digest is the multi-platform index Docker Hub's tag record serves (a
+  single-platform digest is refused), nothing is downloaded, the seven-day cooldown counts from the
+  tag's last push (a tag pushed again restarts it), and the usual rules for `auto` and `review`
+  apply. The pinned image is pulled by digest, so a tag moved afterwards changes nothing.
+- `lint` runs [`scripts/test-buildx-pins.sh`](../scripts/test-buildx-pins.sh): the reader's
+  strictness, and the wiring over every workflow — a `setup-buildx-action` without the pinned
+  `driver-opts`, one that precedes the read, an `sbom:` input, or an `attests:` SBOM without the
+  pinned generator is refused.
+
+The registry's tag record is the source of the digest, not an independent signature: what this
+buys is that every build runs the BuildKit and generator a pin-bump PR carried through CI, and
+that a later swap of either tag fails nothing silently — it is simply not what runs.

@@ -24,8 +24,16 @@ this form) under a 7-day `cooldown`, and zizmor's default `hash-pin` policy enfo
 
 ## Consequences
 
-- zizmor runs with **no configuration file**; the strict default applies. If `unpinned-uses`
-  findings reappear, pin the action rather than relaxing the policy.
+- zizmor runs on the strict default policy. Its one configuration file,
+  [`.github/zizmor.yml`](../../.github/zizmor.yml), only adds the `forbidden-uses` allowlist of
+  action owners; it relaxes nothing. If `unpinned-uses` findings reappear, pin the action rather
+  than relaxing the policy.
+- zizmor now runs **online**, and a pin is audited, not just required: `impostor-commit` (the SHA
+  is in the named repository), `ref-version-mismatch` (it is the `# vX` tag's commit) and
+  `known-vulnerable-actions` gate the "Workflow security audit" check, with `unpinned-uses` and
+  `forbidden-uses` ([0003, amendment of 2026-12-21](0003-gates-vs-reports.md#amendment-2026-12-21-the-supply-chain-identities-of-actions-gate)).
+  A SHA that belongs to a fork, or does not match its comment, was the one bump this practice did
+  not itself catch.
 - Bumps arrive as Dependabot PRs that update SHA and comment together; PR validation runs the
   full affected pipeline, so a bump is pre-verified before merge.
 - Majors still deserve a human read of the changelog — the pin makes the *ref* trustworthy, not

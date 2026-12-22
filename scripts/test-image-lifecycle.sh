@@ -485,9 +485,9 @@ exit 0
 EOF
 chmod +x "$work/bin/gh"
 BOT='41898282+github-actions[bot]@users.noreply.github.com'
-CHECKS_ALL='{"total_count":4,"check_runs":[{"name":"CI result","conclusion":"success"},
+CHECKS_ALL='{"total_count":5,"check_runs":[{"name":"CI result","conclusion":"success"},
   {"name":"Repository secret scan","conclusion":"success"},{"name":"CodeQL (workflows)","conclusion":"success"},
-  {"name":"Dependency review","conclusion":"success"}]}'
+  {"name":"Dependency review","conclusion":"success"},{"name":"Workflow security audit","conclusion":"success"}]}'
 
 # scenario NAME -- origin with main at the base tree (optionally changed by
 # a function given as $2 before the commit), a clone to run in, a stub dir.

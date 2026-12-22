@@ -159,14 +159,15 @@ reserved for problems this repository can fix; the rest is reported so you can s
 | Vulnerability gate | gate | The build adds no **fixable** HIGH/CRITICAL finding, in OS packages *or* libraries and binaries, that the image published before it did not already have |
 | Secret gate | gate | No credential baked into the image, at any severity, in any file Trivy reads — test, vendored and library paths included (its built-in allow rules are off; reviewed fixture exceptions and what Trivy still skips: [docs/security.md](docs/security.md#tests-and-security-scanning)) |
 | Ownership check | gate | Nothing the build added under `/usr/local` or `/opt` is owned by a user other than root, and the lint requires release archives to be extracted without their recorded owner or modes, so a tool in the image cannot be overwritten by a job running as another uid ([docs/security.md](docs/security.md#image-hardening-checks)) |
-| Mirror integrity | gate | The base was copied by digest from upstream and verified before anything was built on it |
+| Mirror integrity | gate | The base was copied by digest from upstream and verified, and on `main` the build is `FROM` that verified digest |
 | Both platforms | gate | The published index contains `linux/amd64` and `linux/arm64` |
 | Post-sign verification | gate | The cosign signature, SBOM and provenance attestations, and GitHub attestation all verify, under the identity below, in the run that published them |
 | Dependency review | gate (merge) | On pull requests, no new dependency (mostly action versions) with a HIGH/CRITICAL advisory |
 | Repository secret scan | gate (merge) | No credential committed to the repository's working tree |
+| Workflow security audit | gate (merge) | Every action's pinned SHA is its named repository's own commit and matches its version comment, has no known advisory, and comes from an allowed owner (zizmor's supply-chain audits, run online; the rest of zizmor's findings are reports) |
 | Full scan reports, SBOM | report | Every severity, unfixed findings, licenses, Dockerfile lint, a CycloneDX SBOM per architecture |
 | Security tab (code scanning) | report | Only what someone can act on: fixable HIGH/CRITICAL findings no exception covers, plus the repository-level audits. The unfixed inventory is in each build's report artifacts |
-| Workflow audits, history scan, Scorecard | report | zizmor, CodeQL, gitleaks over git history, OpenSSF Scorecard |
+| Workflow audits, history scan, Scorecard | report | zizmor's other findings, CodeQL, gitleaks over git history, OpenSSF Scorecard, and the `main` ruleset compared with the one expected |
 | Alerts report | report | One summary of every open alert, daily and after every publish; open fixable alerts are a warning, never a failure |
 | Pin drift | report | A tracking issue when a pinned tool falls behind its vendor |
 

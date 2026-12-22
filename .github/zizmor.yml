@@ -1,0 +1,19 @@
+# zizmor's configuration, passed explicitly (--config) by security.yml and
+# scripts/lint.sh. It changes no audit's policy; it only supplies the one
+# setting `forbidden-uses` needs: the owners an action may come from. Every
+# `uses:` in .github/workflows is under one of these; a new owner is a reviewed
+# line here, in the same diff that first uses it (docs/security.md, "Workflow
+# security audit"). Nothing here may `ignore:` a finding: scripts/lint.sh
+# refuses that, so the gated audits cannot be silenced in the diff that
+# introduces what they would catch.
+rules:
+  forbidden-uses:
+    config:
+      allow:
+        - actions/*
+        - aquasecurity/*
+        - dependabot/*
+        - docker/*
+        - github/*
+        - ossf/*
+        - sigstore/*

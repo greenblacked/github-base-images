@@ -1,0 +1,12 @@
+{
+  "_comment": "What the `main` branch ruleset is meant to enforce (docs/security.md, \"Required checks\"). The ruleset itself is a repository setting no workflow can change, so this file is the record of intent and scripts/check-ruleset.sh, run by security.yml's scorecard-upload job on main, reports any difference as a warning. Report only: settings are not in a pull request, so there is nothing for a red check to gate. Integration 15368 is GitHub Actions: a required check with no integration_id is satisfied by a status of that name from any app or user with write access.",
+  "rules": ["deletion", "non_fast_forward", "pull_request", "required_status_checks"],
+  "allowed_merge_methods": ["squash"],
+  "required_status_checks": [
+    { "context": "CI result", "integration_id": 15368 },
+    { "context": "Repository secret scan", "integration_id": 15368 },
+    { "context": "CodeQL (workflows)", "integration_id": 15368 },
+    { "context": "Dependency review", "integration_id": 15368 },
+    { "context": "Workflow security audit", "integration_id": 15368 }
+  ]
+}

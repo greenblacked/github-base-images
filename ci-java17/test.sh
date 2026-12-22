@@ -51,6 +51,8 @@ check "gzip is present"            'gzip --version'
 check "unzip is present"           'unzip -v'
 check "xz is present"              'xz --version'
 check "zstd is present"            'zstd --version'
+# Removed in the Dockerfile: a Go service manager the base ships, with HIGH Go advisories, that CI never runs.
+check "pebble service manager is removed" '! test -e /usr/bin/pebble'
 
 # ca-certificates is only meaningfully installed if TLS actually verifies;
 # resolving dependencies from Maven Central depends on this working.

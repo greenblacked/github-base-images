@@ -12,7 +12,7 @@
 # checks or not (the `main` ruleset is active today and requires them, but no
 # file here holds that setting) -- and which needs a repository setting nothing
 # here can turn on. This script reads
-# the four checks itself, on the PR's exact head commit, and merges only what
+# the five checks itself, on the PR's exact head commit, and merges only what
 # passed them. These checks are necessary, not sufficient: an active branch
 # ruleset must also be satisfied. In particular, workflow_dispatch checks do
 # not satisfy required PR checks; approval-pending pull_request runs still need
@@ -37,10 +37,10 @@
 #      as GitHub records them (login and email), or the PR is left alone: a
 #      human is working on it, and merging would merge their commit
 #      unreviewed. What "the bot's own" means is spelled out at own_commits.
-#   3. The four required checks -- CI result, Repository secret scan, CodeQL
-#      (workflows), Dependency review -- each read on the PR's current head
-#      SHA. For each name, the latest check run from GitHub Actions counts. All
-#      four completed with conclusion success: green. Anything else is not:
+#   3. The five required checks -- CI result, Repository secret scan, CodeQL
+#      (workflows), Dependency review, Workflow security audit -- each read on
+#      the PR's current head SHA. For each name, the latest check run from
+#      GitHub Actions counts. All five completed with conclusion success: green. Anything else is not:
 #      missing, queued, in progress, skipped, neutral, cancelled, failed, or a
 #      check-run list that could not be read. Only red and unreadable are
 #      warnings; the rest is waiting.
@@ -152,7 +152,8 @@ readonly CONFLICT_NOTE="merge conflict with main. A Dependabot branch is rebased
 # Which workflow reports each required check (docs/security.md, "Required
 # checks"), for dispatching the ones a refreshed branch needs.
 readonly CHECK_WORKFLOWS=("CI result|build-and-push.yml" "Repository secret scan|security.yml"
-  "CodeQL (workflows)|security.yml" "Dependency review|security.yml")
+  "CodeQL (workflows)|security.yml" "Dependency review|security.yml"
+  "Workflow security audit|security.yml")
 
 base=${BASE_BRANCH:-main}
 dry=${DRY_RUN:-}
@@ -284,7 +285,7 @@ one_pr() {
     return 0
   fi
 
-  # The four checks, on this exact SHA.
+  # The five checks, on this exact SHA.
   local pair c out st states="" red="" waiting="" unreadable="" missing_wf=""
   for pair in "${CHECK_WORKFLOWS[@]}"; do
     c=${pair%%|*}
@@ -411,7 +412,7 @@ one_pr() {
   fi
 
   recheck merge || return 0
-  note="all four checks passed on ${sha:0:12}"
+  note="all five checks passed on ${sha:0:12}"
   rc=0; run gh pr merge "$n" --repo "$repo" --squash --match-head-commit "$sha" 2> "$work/merge-$n.err" || rc=$?
   cat "$work/merge-$n.err" >&2
   if [ "$rc" -ne 0 ]; then

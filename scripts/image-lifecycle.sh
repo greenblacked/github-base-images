@@ -79,7 +79,8 @@ readonly BOT_NAME='github-actions[bot]'
 readonly BOT_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
 readonly SUPERSEDED=lifecycle-superseded
 readonly CHECK_WORKFLOWS=("CI result|build-and-push.yml" "Repository secret scan|security.yml"
-  "CodeQL (workflows)|security.yml" "Dependency review|security.yml")
+  "CodeQL (workflows)|security.yml" "Dependency review|security.yml"
+  "Workflow security audit|security.yml")
 
 # family | endoflife.date product | cycle regex | distributions tried, in order |
 # Debian tag | Ubuntu tag      ({v} the cycle, {c} the codename)
@@ -1257,7 +1258,7 @@ pr_body() { # ACTION-JSON WORKTREE
       ;;
   esac
   echo
-  echo "This PR **merges itself** (squash) once all four required checks pass on its head commit. It will not merge"
+  echo "This PR **merges itself** (squash) once all five required checks pass on its head commit. It will not merge"
   echo "red. Add the \`hold\` label to stop it. CI was started by dispatching *Build and Push to GHCR* and *Security* on"
   echo "this branch, since a push made with the workflow token triggers no workflow."
   echo

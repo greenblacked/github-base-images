@@ -36,6 +36,11 @@ on:
         description: "Upstream base ref, e.g. node:22-trixie-slim"
         required: true
         type: string
+      base_ref:
+        description: "The mirror ref by the digest the mirror job verified, e.g. ghcr.io/<owner>/mirror-node@sha256:...; required on main, unused elsewhere"
+        required: false
+        default: ""
+        type: string
 
 env:
   DOCKERFILE: Dockerfile.ci
@@ -85,9 +90,13 @@ jobs:
     # The base image this build is FROM, defined once so the build and the
     # vulnerability gate's base-image baseline (below) cannot disagree about
     # it: the upstream ref on a pull request or any branch but main, so those
-    # runs never depend on (or mutate) the mirror; the mirror on main.
+    # runs never depend on (or mutate) the mirror; on main, the mirror by the
+    # digest the mirror job verified this run (inputs.base_ref), never by its
+    # tag: the tag is mutable, and re-resolving it here would make "the mirror
+    # step verifies the digest it copies" (docs/adr/0001) true of the mirror
+    # and not of what is built on.
     env:
-      BUILD_BASE_IMAGE: ${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && inputs.upstream || format('ghcr.io/{0}/{1}', github.repository_owner, inputs.mirror) }}
+      BUILD_BASE_IMAGE: ${{ (github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && inputs.upstream || inputs.base_ref }}
 
     strategy:
       fail-fast: false
@@ -109,8 +118,17 @@ jobs:
           # .git/config is pure exposure (zizmor: artipacked).
           persist-credentials: false
 
+      # The BuildKit daemon image, by digest, from .github/tool-pins.env: the
+      # action's own default is a floating tag (docs/security.md, "Pinned
+      # tool versions"). scripts/buildx-pins.sh reads it strictly.
+      - name: Read the BuildKit pins
+        id: pins
+        run: ./scripts/buildx-pins.sh >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ steps.pins.outputs.buildkit_image }}
 
       # Must precede the build: on main the Dockerfile builds FROM the mirror.
       - name: Login to GitHub Container Registry
@@ -153,6 +171,23 @@ jobs:
         id: epoch
         run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
 
+      # On main the base is the mirror ref the mirror job verified, by digest,
+      # and nothing else: no tag, and no fallback to one. A missing, malformed
+      # or foreign ref fails the job here, before a build starts, instead of
+      # building on a floating tag. Pull requests and other branches build from
+      # the upstream tag as before.
+      - name: Check the base is the digest the mirror job verified
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          BASE_REF: ${{ env.BUILD_BASE_IMAGE }}
+          PREFIX: ghcr.io/${{ github.repository_owner }}/
+        run: |
+          if [[ "$BASE_REF" != "$PREFIX"* ]] || ! [[ "${BASE_REF#"$PREFIX"}" =~ ^[A-Za-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::on main the base must be ${PREFIX}<mirror>@sha256:<digest> from the mirror job, got '${BASE_REF}'"
+            exit 1
+          fi
+          echo "base: $BASE_REF"
+
       # The base image this build is FROM, for this architecture, pinned to a
       # digest BEFORE anything is built: scripts/vuln-baseline.sh in its
       # --upstream mode (the same index read, the same retries and the same
@@ -171,7 +206,9 @@ jobs:
       # after the build. A tag that moved in between -- the upstream on a
       # pull request, or the mirror on main, which concurrent runs on main
       # can re-mirror -- would have given the push a different base from the
-      # one tested, and the gate a different base from the one built on.
+      # one tested, and the gate a different base from the one built on. On
+      # main the ref is already a digest, the mirror job's, so there is
+      # nothing left to move; on a pull request it is the upstream tag.
       #
       # No credentials of its own. On main the base is the mirror on
       # ghcr.io, and the "Login" step above has already logged the Docker CLI
@@ -182,8 +219,9 @@ jobs:
       # than ghcr.io.
       #
       # Never fails: every way of not finding the base is `ref=` plus a
-      # `note` and a ::notice. The builds then fall back to the tag itself,
-      # as before, and the gate runs without the base-image baseline. A tag
+      # `note` and a ::notice. The builds then fall back to BUILD_BASE_IMAGE
+      # itself -- on main an immutable digest, on a pull request the upstream
+      # tag -- and the gate runs without the base-image baseline. A tag
       # that moves between the two builds in that case is still caught: the
       # pushed layers would not match the tested ones, and "Verify the
       # pushed image is the tested one" fails the job before anything is
@@ -767,7 +805,7 @@ jobs:
       - name: Upload SARIF to code scanning
         if: always() && hashFiles(format('trivy-upload-{0}-{1}.sarif', inputs.image, matrix.arch)) != ''
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-upload-${{ inputs.image }}-${{ matrix.arch }}.sarif
           category: ${{ inputs.image }}-${{ matrix.arch }}
@@ -794,7 +832,7 @@ jobs:
       #      ghcr.io/<owner>/<image>:<version>;
       #   3. scan that image the same way;
       #   4. take the base image this build is FROM (BUILD_BASE_IMAGE above:
-      #      the mirror on main, the upstream ref elsewhere), as the per-arch
+      #      the mirror, by digest, on main; the upstream ref elsewhere), as the per-arch
       #      digest the "Base image baseline" step pinned before the build;
       #   5. scan that image the same way;
       #   6. scripts/vuln-gate.sh compares them by (VulnerabilityID,
@@ -1177,7 +1215,10 @@ jobs:
           # the final index -- they are the `unknown/unknown` entries you see in
           # `imagetools inspect`. Only set on the push: the test build above uses
           # the docker exporter via `load:`, which cannot carry attestations.
-          sbom: true
+          # The generator is pinned by digest (the "Read the BuildKit pins"
+          # step), as the builder is: `sbom: true` would run whatever
+          # docker/buildkit-syft-scanner:stable-1 names when the build runs.
+          attests: type=sbom,generator=${{ steps.pins.outputs.sbom_generator }}
           provenance: mode=max
           cache-from: type=gha,scope=${{ inputs.image }}-${{ matrix.arch }}-${{ steps.epoch.outputs.day }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image }}-${{ matrix.arch }}-${{ steps.epoch.outputs.day }}
@@ -1384,7 +1425,7 @@ jobs:
       # this upload exists to keep the category closed (see the job header).
       - name: Upload empty OSV SARIF to code scanning
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: osv-upload-${{ inputs.image }}-${{ matrix.arch }}.sarif
           category: osv-${{ inputs.image }}-${{ matrix.arch }}
@@ -1441,8 +1482,17 @@ jobs:
           pattern: digest-${{ inputs.image }}-*
           merge-multiple: true
 
+      # The BuildKit daemon image, by digest, from .github/tool-pins.env: the
+      # action's own default is a floating tag (docs/security.md, "Pinned
+      # tool versions"). scripts/buildx-pins.sh reads it strictly.
+      - name: Read the BuildKit pins
+        id: pins
+        run: ./scripts/buildx-pins.sh >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ steps.pins.outputs.buildkit_image }}
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

@@ -12,7 +12,7 @@
 #   scripts/pin-bump-prs.sh   branch, commit, PR, CI dispatch, label
 #
 # Nothing here merges anything. merge-bot-prs.yml does, for every bump PR
-# whose four required checks passed on its head commit. A `review` bump (no
+# whose five required checks passed on its head commit. A `review` bump (no
 # vendor checksum, or a major version) gets the `needs-review` label as
 # information and merges the same way; add the `hold` label to stop one.
 #
