@@ -15,7 +15,7 @@
 # kubectl (ci-tools + ci-cloud), Composer (every PHP image), gitleaks
 # (ci-security + .github/tool-pins.env, the copy security.yml runs), npm and
 # Playwright (every Node image), and the
-# brace-expansion and undici copies swapped into npm's tree (every Node image;
+# brace-expansion, undici and tar copies swapped into npm's tree (every Node image;
 # check-pins.sh resolves those within their current major).
 #
 # A pin written `*/Dockerfile.ci:KEY` is every image in .github/images.json
@@ -295,11 +295,13 @@ az-cryptography | az-cryptography | ci-cloud/az-overrides.txt:cryptography | pyp
 az-pyopenssl | az-pyopenssl       | ci-cloud/az-overrides.txt:pyopenssl | pypi:pyOpenSSL | pypi:pyOpenSSL | https://pypi.org/project/pyOpenSSL/{v}/
 az-urllib3  | az-urllib3          | ci-cloud/az-overrides.txt:urllib3 | pypi:urllib3 | pypi:urllib3 | https://pypi.org/project/urllib3/{v}/
 az-oauthlib | az-oauthlib         | ci-cloud/az-overrides.txt:oauthlib | pypi:oauthlib | pypi:oauthlib | https://pypi.org/project/oauthlib/{v}/
+az-semver   | az-semver           | ci-cloud/az-overrides.txt:semver | pypi:semver | pypi:semver | https://pypi.org/project/semver/{v}/
 zizmor      | zizmor              | .github/zizmor-requirements.txt:zizmor | pypi:zizmor | pypi:zizmor | https://pypi.org/project/zizmor/{v}/
 playwright  | playwright          | */Dockerfile.ci:PLAYWRIGHT_VERSION | npm:playwright | npm:playwright | https://www.npmjs.com/package/playwright/v/{v}
 npm         | npm                 | */Dockerfile.ci:NPM_VERSION | npm:npm | npm:npm | https://www.npmjs.com/package/npm/v/{v}
 npm-brace-expansion | npm-brace-expansion | */Dockerfile.ci:NPM_BRACE_EXPANSION_VERSION | npm:brace-expansion | npm:brace-expansion | https://www.npmjs.com/package/brace-expansion/v/{v}
 npm-undici  | npm-undici          | */Dockerfile.ci:NPM_UNDICI_VERSION | npm:undici | npm:undici | https://www.npmjs.com/package/undici/v/{v}
+npm-tar     | npm-tar             | */Dockerfile.ci:NPM_TAR_VERSION | npm:tar | npm:tar | https://www.npmjs.com/package/tar/v/{v}
 composer    | composer            | */Dockerfile.ci:COMPOSER_VERSION | attested | github:composer/composer:{v} | https://github.com/composer/composer/releases/tag/{v}
 trivy       | trivy               | ci-security/Dockerfile.ci:TRIVY_VERSION | sums | github:aquasecurity/trivy:v{v} | https://github.com/aquasecurity/trivy/releases/tag/v{v}
 syft        | syft                | ci-security/Dockerfile.ci:SYFT_VERSION | sums | github:anchore/syft:v{v} | https://github.com/anchore/syft/releases/tag/v{v}

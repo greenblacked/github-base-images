@@ -43,6 +43,17 @@ RUN apt-get update \
         zstd \
     && rm -rf /var/lib/apt/lists/*
 
+# /usr/bin/pebble comes with the Ubuntu Resolute layer under this base (it looks
+# like Canonical's Pebble service manager), not from anything installed here.
+# Nothing in a CI image starts or needs it (the image sets no ENTRYPOINT or CMD), and the
+# Go it was built with carries HIGH advisories (stdlib CVE-2026-97044,
+# CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97053 and, on some
+# builds, golang.org/x/net) that this repository cannot fix any other way: the
+# fixed Pebble reaches the image only when Canonical and the base's publisher
+# rebuild. Deleting the unused binary closes them now. Drop this once the base
+# no longer carries the findings.
+RUN rm -f /usr/bin/pebble
+
 # No Maven and no Gradle. Both ship a wrapper (mvnw/gradlew) that projects
 # commit and that pins the exact version the project builds with -- baking a
 # second copy here would either be ignored or fight the wrapper. Same reasoning

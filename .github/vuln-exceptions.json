@@ -14,18 +14,6 @@
   },
   {
     "image": "ci-cloud",
-    "id": "CVE-2026-78669",
-    "package": "golang.org/x/net",
-    "installed": "v0.57.0 (kubectl)",
-    "reason": "Compiled into kubectl 1.37.2, the pinned version; the newest stable release is 1.37.3 (checked 2026-12-08: dl.k8s.io stable.txt and stable-1.37.txt say v1.37.3), and `go version -m` on the linux/amd64 binaries of both 1.37.2 and 1.37.3 reports golang.org/x/net v0.57.0; only a kubectl release built with golang.org/x/net 0.60.0 or later can carry the fix, and none is published yet (open bot PR #197 only bumps to 1.37.3, which does not fix it).",
-    "upstream": "https://github.com/kubernetes/kubernetes/releases",
-    "expires": "2027-03-08",
-    "paths": [
-      "usr/local/bin/kubectl"
-    ]
-  },
-  {
-    "image": "ci-cloud",
     "id": "GHSA-6v7p-g79w-8964",
     "package": "msgpack",
     "installed": "1.1.2",
@@ -39,36 +27,60 @@
   },
   {
     "image": "ci-cloud",
-    "id": "CVE-2026-56851",
-    "package": "golang.org/x/text",
-    "installed": "v0.40.0 (kubectl)",
-    "reason": "Compiled into kubectl 1.37.1, still the latest stable release on 2026-10-26 (dl.k8s.io stable.txt; only v1.38.0-alpha.2 is newer) and pinned as such in ci-cloud; go.mod at v1.37.1 and on release-1.37 still requires golang.org/x/text v0.40.0 (master has v0.43.0), so only a new kubectl release built with golang.org/x/text 0.41.0 can carry the fix, and the pin-bump bot picks it up automatically.",
-    "upstream": "https://github.com/kubernetes/kubernetes/releases",
-    "expires": "2027-01-24",
-    "paths": [
-      "usr/local/bin/kubectl"
-    ]
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-78661",
-    "package": "golang.org/x/net",
-    "installed": "v0.57.0 (kubectl)",
-    "reason": "Compiled into kubectl 1.37.2, the pinned version; the newest stable release is 1.37.3 (checked 2026-12-08: dl.k8s.io stable.txt and stable-1.37.txt say v1.37.3), and `go version -m` on the linux/amd64 binaries of both 1.37.2 and 1.37.3 reports golang.org/x/net v0.57.0; only a kubectl release built with golang.org/x/net 0.62.0 or later can carry the fix, and none is published yet (open bot PR #197 only bumps to 1.37.3, which does not fix it).",
-    "upstream": "https://github.com/kubernetes/kubernetes/releases",
-    "expires": "2027-03-08",
-    "paths": [
-      "usr/local/bin/kubectl"
-    ]
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-111943",
+    "id": "CVE-2026-97044",
     "package": "stdlib",
-    "installed": "v1.27.2 (gcloud-crc32c)",
-    "reason": "Compiled into gcloud-crc32c, which the Google Cloud CLI ships; the pinned 594.0.0 and 594.0.1, the newest release, both still carry it (`go version -m` on bin/gcloud-crc32c from their linux-x86_64 tarballs reports go1.27.2, checked 2026-12-08), so only a release built with Go 1.26.10 or 1.27.3 can carry the fix; the pin-bump workflow picks gcloud releases up once their cooldown ends.",
+    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
+    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for gcloud-crc32c yet (kubectl is not covered: its findings are for its pin bump to 1.38.0, not for this entry).",
     "upstream": "https://cloud.google.com/sdk/docs/release-notes",
-    "expires": "2027-03-08",
+    "expires": "2027-03-21",
+    "paths": [
+      "opt/google-cloud-sdk/bin/gcloud-crc32c"
+    ]
+  },
+  {
+    "image": "ci-cloud",
+    "id": "CVE-2026-97048",
+    "package": "stdlib",
+    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
+    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.26.12 or 1.27.5 (or later) is published yet.",
+    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
+    "expires": "2027-03-21",
+    "paths": [
+      "opt/google-cloud-sdk/bin/gcloud-crc32c"
+    ]
+  },
+  {
+    "image": "ci-cloud",
+    "id": "CVE-2026-97049",
+    "package": "stdlib",
+    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
+    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.26.12 or 1.27.5 (or later) is published yet.",
+    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
+    "expires": "2027-03-21",
+    "paths": [
+      "opt/google-cloud-sdk/bin/gcloud-crc32c"
+    ]
+  },
+  {
+    "image": "ci-cloud",
+    "id": "CVE-2026-97050",
+    "package": "stdlib",
+    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
+    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.27.5 (or later) is published yet.",
+    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
+    "expires": "2027-03-21",
+    "paths": [
+      "opt/google-cloud-sdk/bin/gcloud-crc32c"
+    ]
+  },
+  {
+    "image": "ci-cloud",
+    "id": "CVE-2026-97053",
+    "package": "stdlib",
+    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
+    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.26.12 or 1.27.5 (or later) is published yet.",
+    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
+    "expires": "2027-03-21",
     "paths": [
       "opt/google-cloud-sdk/bin/gcloud-crc32c"
     ]
@@ -225,6 +237,78 @@
     "reason": "Compiled into the golang-migrate v4.20.1 release binary, still the latest release (checked 2026-12-08: no newer tag; `go version -m` on the release binary confirms the versions below), which requires golang.org/x/net v0.56.0; only a new migrate release built with golang.org/x/net 0.62.0 or later can carry the fix.",
     "upstream": "https://github.com/golang-migrate/migrate/releases",
     "expires": "2027-03-08",
+    "paths": [
+      "usr/local/bin/migrate"
+    ]
+  },
+  {
+    "image": "ci-db",
+    "id": "CVE-2026-116591",
+    "package": "github.com/klauspost/compress",
+    "installed": "v1.16.7 (golang-migrate)",
+    "reason": "Compiled into the golang-migrate v4.20.1 release binary, still the latest release (checked 2026-12-21: no newer tag), which requires github.com/klauspost/compress v1.16.7; only a migrate release built with klauspost/compress 1.20.2 or later can carry the fix (master has them since 2026-12-20, unreleased).",
+    "upstream": "https://github.com/golang-migrate/migrate/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/migrate"
+    ]
+  },
+  {
+    "image": "ci-db",
+    "id": "CVE-2026-39821",
+    "package": "golang.org/x/net",
+    "installed": "v0.56.0 (golang-migrate)",
+    "reason": "Compiled into the golang-migrate v4.20.1 release binary, still the latest release (checked 2026-12-21: no newer tag), which requires golang.org/x/net v0.56.0; only a migrate release built with golang.org/x/net 0.57.0 or later can carry the fix (master has them since 2026-12-20, unreleased).",
+    "upstream": "https://github.com/golang-migrate/migrate/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/migrate"
+    ]
+  },
+  {
+    "image": "ci-db",
+    "id": "CVE-2026-97044",
+    "package": "golang.org/x/net, stdlib",
+    "installed": "golang.org/x/net v0.56.0; stdlib v1.26.7 (golang-migrate)",
+    "reason": "Compiled into the golang-migrate v4.20.1 release binary, still the latest release (checked 2026-12-21: no newer tag), which requires golang.org/x/net v0.56.0 and is built with go1.26.7; only a migrate release built with golang.org/x/net 0.64.0 or later, or Go 1.26.12 or 1.27.5 (or later), can carry the fix (master has them since 2026-12-20, unreleased).",
+    "upstream": "https://github.com/golang-migrate/migrate/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/migrate"
+    ]
+  },
+  {
+    "image": "ci-db",
+    "id": "CVE-2026-97048",
+    "package": "stdlib",
+    "installed": "stdlib v1.26.7 (golang-migrate)",
+    "reason": "Compiled into the golang-migrate v4.20.1 release binary, still the latest release (checked 2026-12-21: no newer tag), which is built with go1.26.7; only a migrate release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix.",
+    "upstream": "https://github.com/golang-migrate/migrate/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/migrate"
+    ]
+  },
+  {
+    "image": "ci-db",
+    "id": "CVE-2026-97049",
+    "package": "stdlib",
+    "installed": "stdlib v1.26.7 (golang-migrate)",
+    "reason": "Compiled into the golang-migrate v4.20.1 release binary, still the latest release (checked 2026-12-21: no newer tag), which is built with go1.26.7; only a migrate release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix.",
+    "upstream": "https://github.com/golang-migrate/migrate/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/migrate"
+    ]
+  },
+  {
+    "image": "ci-db",
+    "id": "CVE-2026-97053",
+    "package": "stdlib",
+    "installed": "stdlib v1.26.7 (golang-migrate)",
+    "reason": "Compiled into the golang-migrate v4.20.1 release binary, still the latest release (checked 2026-12-21: no newer tag), which is built with go1.26.7; only a migrate release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix.",
+    "upstream": "https://github.com/golang-migrate/migrate/releases",
+    "expires": "2027-03-21",
     "paths": [
       "usr/local/bin/migrate"
     ]
@@ -828,6 +912,82 @@
     ]
   },
   {
+    "image": "ci-security",
+    "id": "CVE-2026-97044",
+    "package": "stdlib, golang.org/x/net",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy); golang.org/x/net v0.62.0 (trivy)",
+    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4 and golang.org/x/net v0.62.0, still below the fixed 0.64.0; only a release built with Go 1.26.12 or 1.27.5 (or later) or golang.org/x/net 0.64.0 can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: cosign 3.1.7 and the grype 0.124.0 and syft 1.58.0 releases are for their pin bumps, not for this entry).",
+    "upstream": "https://github.com/aquasecurity/trivy/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/gitleaks",
+      "usr/local/bin/trivy"
+    ]
+  },
+  {
+    "image": "ci-security",
+    "id": "CVE-2026-97048",
+    "package": "stdlib",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy)",
+    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: their bumps are separate).",
+    "upstream": "https://github.com/aquasecurity/trivy/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/gitleaks",
+      "usr/local/bin/trivy"
+    ]
+  },
+  {
+    "image": "ci-security",
+    "id": "CVE-2026-97049",
+    "package": "stdlib",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy)",
+    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: their bumps are separate).",
+    "upstream": "https://github.com/aquasecurity/trivy/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/gitleaks",
+      "usr/local/bin/trivy"
+    ]
+  },
+  {
+    "image": "ci-security",
+    "id": "CVE-2026-97053",
+    "package": "stdlib",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy)",
+    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: their bumps are separate).",
+    "upstream": "https://github.com/aquasecurity/trivy/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/gitleaks",
+      "usr/local/bin/trivy"
+    ]
+  },
+  {
+    "image": "ci-security",
+    "id": "CVE-2026-97050",
+    "package": "stdlib",
+    "installed": "stdlib v1.27.4 (trivy)",
+    "reason": "Compiled into trivy 0.77.0, the latest release (checked 2026-12-21), which is built with go1.27.4; only a release built with Go 1.27.5 (or later) can carry the fix (this advisory has no 1.26.x fix), and none is published for trivy yet (cosign is not covered: its bump is separate).",
+    "upstream": "https://github.com/aquasecurity/trivy/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/trivy"
+    ]
+  },
+  {
+    "image": "ci-security",
+    "id": "CVE-2026-116591",
+    "package": "github.com/klauspost/compress",
+    "installed": "v1.17.11 (gitleaks)",
+    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-21 (no newer tag since 2026-03-21), whose binary requires github.com/klauspost/compress v1.17.11 (`go version -m`); only a gitleaks release built with klauspost/compress 1.20.2 or later can carry the fix.",
+    "upstream": "https://github.com/gitleaks/gitleaks/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/gitleaks"
+    ]
+  },
+  {
     "image": "ci-python315",
     "id": "CVE-2025-47273",
     "package": "setuptools",
@@ -894,41 +1054,818 @@
   },
   {
     "image": "ci-tools",
-    "id": "CVE-2026-78669",
-    "package": "golang.org/x/net",
-    "installed": "v0.57.0 (kubectl)",
-    "reason": "Compiled into kubectl 1.37.2, the pinned version; the newest stable release is 1.37.3 (checked 2026-12-08: dl.k8s.io stable.txt and stable-1.37.txt say v1.37.3), and `go version -m` on the linux/amd64 binaries of both 1.37.2 and 1.37.3 reports golang.org/x/net v0.57.0; only a kubectl release built with golang.org/x/net 0.60.0 or later can carry the fix, and none is published yet (open bot PR #197 only bumps to 1.37.3, which does not fix it).",
-    "upstream": "https://github.com/kubernetes/kubernetes/releases",
-    "expires": "2027-03-08",
+    "id": "CVE-2026-97044",
+    "package": "golang.org/x/net, stdlib",
+    "installed": "golang.org/x/net v0.62.0 (terraform); stdlib v1.26.11 (terraform)",
+    "reason": "Compiled into terraform 1.17.3, the latest release (checked 2026-12-21: releases.hashicorp.com index), which is built with go1.26.11 and golang.org/x/net v0.62.0; only a release with golang.org/x/net 0.64.0 or built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for terraform yet (kubectl is not covered: its findings are for its pin bump to 1.38.0, not for this entry).",
+    "upstream": "https://github.com/hashicorp/terraform/releases",
+    "expires": "2027-03-21",
     "paths": [
-      "usr/local/bin/kubectl"
-    ],
-    "purls": [
-      "pkg:golang/golang.org/x/net@v0.57.0"
+      "usr/local/bin/terraform"
     ]
   },
   {
     "image": "ci-tools",
-    "id": "CVE-2026-56851",
-    "package": "golang.org/x/text",
-    "installed": "v0.40.0 (kubectl)",
-    "reason": "Compiled into kubectl 1.37.1, still the latest stable release on 2026-10-26 (dl.k8s.io stable.txt; only v1.38.0-alpha.2 is newer) and pinned as such in ci-tools; go.mod at v1.37.1 and on release-1.37 still requires golang.org/x/text v0.40.0 (master has v0.43.0), so only a new kubectl release built with golang.org/x/text 0.41.0 can carry the fix, and the pin-bump bot picks it up automatically. (terraform 1.16.6 in this image already carries v0.42.0.)",
-    "upstream": "https://github.com/kubernetes/kubernetes/releases",
-    "expires": "2027-01-24",
+    "id": "CVE-2026-97048",
+    "package": "stdlib",
+    "installed": "stdlib v1.26.11 (terraform)",
+    "reason": "Compiled into terraform 1.17.3, the pinned and latest release (checked 2026-12-21: releases.hashicorp.com index), which is built with go1.26.11; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published yet.",
+    "upstream": "https://github.com/hashicorp/terraform/releases",
+    "expires": "2027-03-21",
     "paths": [
-      "usr/local/bin/kubectl"
+      "usr/local/bin/terraform"
     ]
   },
   {
     "image": "ci-tools",
-    "id": "CVE-2026-78661",
-    "package": "golang.org/x/net",
-    "installed": "v0.57.0 (kubectl)",
-    "reason": "Compiled into kubectl 1.37.2, the pinned version; the newest stable release is 1.37.3 (checked 2026-12-08: dl.k8s.io stable.txt and stable-1.37.txt say v1.37.3), and `go version -m` on the linux/amd64 binaries of both 1.37.2 and 1.37.3 reports golang.org/x/net v0.57.0; only a kubectl release built with golang.org/x/net 0.62.0 or later can carry the fix, and none is published yet (open bot PR #197 only bumps to 1.37.3, which does not fix it).",
-    "upstream": "https://github.com/kubernetes/kubernetes/releases",
-    "expires": "2027-03-08",
+    "id": "CVE-2026-97049",
+    "package": "stdlib",
+    "installed": "stdlib v1.26.11 (terraform)",
+    "reason": "Compiled into terraform 1.17.3, the pinned and latest release (checked 2026-12-21: releases.hashicorp.com index), which is built with go1.26.11; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published yet.",
+    "upstream": "https://github.com/hashicorp/terraform/releases",
+    "expires": "2027-03-21",
     "paths": [
-      "usr/local/bin/kubectl"
+      "usr/local/bin/terraform"
+    ]
+  },
+  {
+    "image": "ci-tools",
+    "id": "CVE-2026-97053",
+    "package": "stdlib",
+    "installed": "stdlib v1.26.11 (terraform)",
+    "reason": "Compiled into terraform 1.17.3, the pinned and latest release (checked 2026-12-21: releases.hashicorp.com index), which is built with go1.26.11; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published yet.",
+    "upstream": "https://github.com/hashicorp/terraform/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/bin/terraform"
+    ]
+  },
+  {
+    "image": "ci-dotnet10",
+    "id": "CVE-2026-128145",
+    "package": "Microsoft.Bcl.Cryptography",
+    "installed": "10.0.2",
+    "reason": "Recorded in the dotnet-user-jwts tool's deps.json inside .NET SDK 10.0.405, the newest 10.0 SDK image (checked 2026-12-21: no 10.0.406 tag); Microsoft lists the CVE as fixed in 10.0.16 but the SDK tarball still ships the 10.0.2 reference, so only the next .NET 10 servicing SDK can carry the fix, and the daily rebuild picks it up.",
+    "upstream": "https://github.com/dotnet/core/blob/main/release-notes/10.0/10.0.16/10.0.16.md",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/share/dotnet/sdk/10.0.405/DotnetTools/dotnet-user-jwts/10.0.16-servicing.26569.110/tools/net10.0/any/dotnet-user-jwts.deps.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140118",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140119",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140229",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140230",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140231",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140234",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140235",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140236",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140238",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140239",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140240",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.2 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140241",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140244",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140245",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140246",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140247",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140248",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140249",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140250",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140251",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node22",
+    "id": "CVE-2026-140252",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140118",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140119",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140229",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140230",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140231",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140234",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140235",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140236",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140238",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140239",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140240",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.2 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140241",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140244",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140245",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140246",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140247",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140248",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140249",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140250",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140251",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node24",
+    "id": "CVE-2026-140252",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140118",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140119",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140229",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140230",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140231",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140234",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140235",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140236",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140238",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140239",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140240",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.2 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140241",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140244",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140245",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140246",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140247",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140248",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140249",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140250",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140251",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    ]
+  },
+  {
+    "image": "ci-node26",
+    "id": "CVE-2026-140252",
+    "package": "tar",
+    "installed": "7.5.24",
+    "reason": "npm's own copy of tar, bundled by npm 12.2.3 (the latest release, checked 2026-12-21) and swapped to the newest 7.x, 7.5.24, in the Dockerfile; the registry's advisory data lists this one as fixed only in tar 8.0.0 or later, and npm 12 cannot load tar 8 (`npm pack` fails with a stream error), so only an npm release that moves to tar 8 can carry the fix.",
+    "upstream": "https://github.com/npm/cli/releases",
+    "expires": "2027-03-21",
+    "paths": [
+      "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
     ]
   }
 ]
