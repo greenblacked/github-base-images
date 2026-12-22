@@ -67,6 +67,23 @@ summary is capped at 1 MiB):
     image is blocked only for what it adds on top of its base. The base-image baseline is
     best-effort: when the base cannot be read or scanned the gate runs without it, as before, and
     says so in a notice.
+  - **The scanner's databases must be fresh, or nothing is scanned.** Every scan reads one
+    vulnerability database, and an image with Java archives also reads the Java database; the job
+    downloads each once, trying three registries in turn
+    (`mirror.gcr.io`, `ghcr.io`, `public.ecr.aws`). A registry can answer *successfully* with an old
+    snapshot (`mirror.gcr.io` is a caching proxy), and every scan against it would pass with "no
+    findings" for CVEs published since. So after each download,
+    [scripts/trivy-db-fresh.sh](../scripts/trivy-db-fresh.sh) reads the database's own `UpdatedAt`
+    (when Aqua built it, not when this job fetched it) from `trivy version --format json` and
+    accepts it only if it is under `TRIVY_DB_MAX_AGE_HOURS` (72) old, against a publishing cadence of
+    about six hours for the vulnerability database and daily for the Java database. A stale copy is
+    deleted and counts as a failed attempt, so the next repository is tried and the whole list is
+    retried after 15, 30 and 60 seconds; when none is fresh the job **fails before any scan runs**,
+    on pull requests too. A missing, unparsable, zero or future timestamp fails the same way: the
+    check never reads what it cannot parse as fresh. The version, update, next-update and download
+    times and the source registry are written to the job summary, so each run records the database
+    it scanned with. What it does not check is the database's content: a truncated database with a
+    fresh timestamp passes. Tests: `scripts/test-trivy-db-fresh.sh`, run by `scripts/lint.sh`.
   - `ignore-unfixed` keeps it honest: red always means there is a version to move to, never a CVE
     with no patch available. Unfixed findings are reported, not enforced.
   - **Known upstream findings ship until upstream fixes them.** That is the case for a package
