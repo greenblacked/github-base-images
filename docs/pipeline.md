@@ -90,6 +90,12 @@ Pull requests never touch the mirrors: PR builds use the upstream base directly,
 cannot mutate registry state — and the first PR adding a new image does not need its mirror to
 exist yet.
 
+Before any scan, the job downloads the Trivy vulnerability database (and the Java database, for an
+image with jars) once, from the first of three registries that serves a **fresh** one: a download
+whose `UpdatedAt` is more than `TRIVY_DB_MAX_AGE_HOURS` (72) old is discarded like a failed one, and
+if no registry has a fresh copy the job fails rather than scan with stale advisories
+([security.md](security.md#tests-and-security-scanning), `scripts/trivy-db-fresh.sh`).
+
 The base a build used is also the vulnerability gate's second baseline. After the build,
 `build-image.yml` resolves that same reference (one job-level `BUILD_BASE_IMAGE` value feeds both
 the `BASE_IMAGE` build arg and the gate) to its per-arch digest with `scripts/vuln-baseline.sh
@@ -135,7 +141,7 @@ job, is in [Required checks](security.md#required-checks).
 A push or pull request builds **only the images whose directories changed** (a pull request that
 changes none, and no pipeline file, builds nothing) — a one-line fix to `ci-ruby34` does not
 rebuild every other image or move `latest` on them. Changing the pipeline itself (either
-workflow file, `images.json`, the eight scripts `build-image.yml` runs, or the secret gate's two config files) rebuilds everything; a
+workflow file, `images.json`, the nine scripts `build-image.yml` runs, or the secret gate's two config files) rebuilds everything; a
 change to `.github/vuln-exceptions.json` rebuilds the images whose entries changed. A
 `workflow_dispatch` on a branch other than `main` is planned the same way as a pull request,
 against where the branch left `main`. That is how the automated update PRs get their checks
