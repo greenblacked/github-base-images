@@ -268,6 +268,51 @@ jobs:
           IMAGE: ${{ inputs.image }}
         run: ./"$IMAGE"/test.sh "$IMAGE:test"
 
+      # Nothing the build added under /usr/local or /opt may be owned by a user
+      # other than root. A release tarball extracted as root keeps the owner
+      # recorded in the archive (501:20 for gitleaks, 1001:1001 for syft and
+      # golang-migrate), which would leave a tool root runs later writable by an
+      # ordinary uid -- the uid of a consumer's runner user, say. The
+      # Dockerfiles pass --no-same-owner --no-same-permissions (modes are not judged here) and scripts/check-dockerfiles.sh holds
+      # them to it; this checks the built image, so an owner that arrives some
+      # other way (COPY --from, an installer run as another user) is caught too.
+      #
+      # It lists the non-root-owned paths of the candidate and of the base image
+      # this build is FROM (the digest the "Base image baseline" step resolved)
+      # and fails on a path only the candidate has, so what a base image ships
+      # for its own service user is none of this build's doing. Both lists come
+      # from the same `find`, run as root in a container with no network, so
+      # whatever USER the image sets cannot hide a directory. The base list is
+      # best-effort: if the base cannot be resolved, pulled or listed, the
+      # check narrows to /usr/local/bin and /opt and says so, rather than being
+      # skipped. Anything else -- the candidate cannot start, has no find, find
+      # fails -- fails the step. The decision is scripts/check-fs-delta.sh,
+      # tested offline.
+      - name: Check the image for files owned by a non-root user (${{ matrix.arch }})
+        env:
+          IMAGE: ${{ inputs.image }}:test
+          BASE: ${{ steps.upstream.outputs.ref }}
+        run: |
+          set -Eeuo pipefail
+          list() {
+            docker run --rm --pull never --network none --user 0:0 --entrypoint /bin/sh "$1" -c \
+              'set -e
+               command -v find >/dev/null 2>&1 || { echo "no find in the image" >&2; exit 3; }
+               for d in /usr/local /opt; do
+                 [ -d "$d" ] || continue
+                 find "$d" -xdev ! -user 0 -printf "%U:%G %p\n"
+               done'
+          }
+          list "$IMAGE" > "$RUNNER_TEMP/owners-candidate.txt"
+          args=(--candidate "$RUNNER_TEMP/owners-candidate.txt")
+          if [ -n "$BASE" ] && docker pull --quiet "$BASE" > /dev/null \
+             && list "$BASE" > "$RUNNER_TEMP/owners-base.txt"; then
+            args+=(--base "$RUNNER_TEMP/owners-base.txt")
+          else
+            echo "::notice::The base image could not be resolved, pulled or listed (${BASE:-not resolved}); checking /usr/local/bin and /opt only"
+          fi
+          ./scripts/check-fs-delta.sh "${args[@]}"
+
       # The first Trivy step of the job, on purpose. trivy-action installs
       # Trivy (setup-trivy puts it on PATH for every later step), and the
       # database download below needs that binary. This is the one report

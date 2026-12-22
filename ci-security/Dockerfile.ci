@@ -50,6 +50,13 @@ RUN apt-get update \
 # fetch theirs at first run and cache it; baking a DB in would ship a snapshot
 # that is stale the moment the image is published, and the staleness would be
 # invisible to the consumer.
+#
+# Every extraction below passes --no-same-owner --no-same-permissions. As
+# root, tar otherwise gives each file the uid/gid recorded in the archive
+# (gitleaks' release tarball says 501:20, syft's and migrate's 1001:1001), so
+# a security tool that root later runs would be writable by whichever user
+# that uid is on the consumer's runner. scripts/check-dockerfiles.sh fails
+# lint on a tar extraction without either flag.
 ARG TARGETARCH
 
 ARG TRIVY_VERSION=0.77.0
@@ -64,7 +71,7 @@ RUN case "${TARGETARCH}" in \
         "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_${asset}.tar.gz" \
     && echo "${sum}  /tmp/trivy.tgz" > /tmp/trivy.sum \
     && sha256sum --check --strict /tmp/trivy.sum \
-    && tar -xzf /tmp/trivy.tgz -C /usr/local/bin trivy \
+    && tar -xzf /tmp/trivy.tgz -C /usr/local/bin trivy --no-same-owner --no-same-permissions \
     && rm /tmp/trivy.tgz /tmp/trivy.sum
 
 ARG SYFT_VERSION=1.57.2
@@ -79,7 +86,7 @@ RUN case "${TARGETARCH}" in \
         "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_${TARGETARCH}.tar.gz" \
     && echo "${sum}  /tmp/syft.tgz" > /tmp/syft.sum \
     && sha256sum --check --strict /tmp/syft.sum \
-    && tar -xzf /tmp/syft.tgz -C /usr/local/bin syft \
+    && tar -xzf /tmp/syft.tgz -C /usr/local/bin syft --no-same-owner --no-same-permissions \
     && rm /tmp/syft.tgz /tmp/syft.sum
 
 ARG GRYPE_VERSION=0.122.1
@@ -94,7 +101,7 @@ RUN case "${TARGETARCH}" in \
         "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_${TARGETARCH}.tar.gz" \
     && echo "${sum}  /tmp/grype.tgz" > /tmp/grype.sum \
     && sha256sum --check --strict /tmp/grype.sum \
-    && tar -xzf /tmp/grype.tgz -C /usr/local/bin grype \
+    && tar -xzf /tmp/grype.tgz -C /usr/local/bin grype --no-same-owner --no-same-permissions \
     && rm /tmp/grype.tgz /tmp/grype.sum
 
 # cosign ships a bare binary rather than a tarball, so the checksum is taken
@@ -129,7 +136,7 @@ RUN case "${TARGETARCH}" in \
         "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${asset}.tar.gz" \
     && echo "${sum}  /tmp/gitleaks.tgz" > /tmp/gitleaks.sum \
     && sha256sum --check --strict /tmp/gitleaks.sum \
-    && tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks \
+    && tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks --no-same-owner --no-same-permissions \
     && rm /tmp/gitleaks.tgz /tmp/gitleaks.sum
 
 WORKDIR /workspace

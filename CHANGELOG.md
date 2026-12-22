@@ -3,6 +3,17 @@
 Notable changes to the published images: what a consumer has to act on. Routine rebuilds and
 automated pin bumps are not listed; the commit history and each run's `digests.json` cover those.
 
+## 2026-12-21: Release tools are owned by root
+
+In `ci-security` (trivy, syft, grype, gitleaks), `ci-db` (migrate) and `ci-cloud` (the Google Cloud
+CLI under `/opt/google-cloud-sdk`), the tools were installed from release tarballs extracted as
+root, which kept the owner recorded in the archive: `/usr/local/bin/syft` and `migrate` were owned
+by uid 1001, `gitleaks` by uid 501. They are now owned by root, with the archive's permission bits
+cut down by the build's umask. A job that runs one of these images as an ordinary user could
+previously overwrite those tools; it can no longer. No action is needed unless a job relied on
+writing to them. The build now fails if it adds a file owned by a non-root user under
+`/usr/local` or `/opt` ([docs/security.md](docs/security.md#image-hardening-checks)).
+
 ## 2026-12-20: Noble images move to Ubuntu 26.04 Resolute (`resolute-v1`)
 
 The four images that were built on Ubuntu 24.04 Noble now build on Ubuntu 26.04 Resolute and

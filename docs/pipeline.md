@@ -107,7 +107,8 @@ upstream, read anonymously. If it cannot be read or scanned, the gate runs witho
 
 ## PR validation and linting
 
-A PR runs the full per-image pipeline — build both architectures natively, smoke test, all five
+A PR runs the full per-image pipeline — build both architectures natively, smoke test, the
+[ownership check](security.md#image-hardening-checks), all five
 Trivy scans, both gates, the OSV report — for **every image the `plan` job selects** (the changed
 ones, or all of them when the pipeline itself changed; see
 [Which images a run builds](#which-images-a-run-builds)), with every registry write skipped.
@@ -121,7 +122,9 @@ break the daily rebuild, which is the actual update mechanism; DL3006 is ignored
 `FROM ${BASE_IMAGE}` lines — the ARG default is tagged, hadolint just can't resolve it),
 **actionlint** on the workflows, and **shellcheck** on every `*/test.sh` (SC2016 is ignored per
 file — check strings are deliberately single-quoted so they expand inside the container, not on
-the host). `make lint` runs the same battery locally; see
+the host), and the Dockerfile text checks hadolint has no rule for: every `tar` extraction passes
+`--no-same-owner` and `--no-same-permissions`, and nothing turns TLS verification or package signing off
+([Image hardening checks](security.md#image-hardening-checks)). `make lint` runs the same battery locally; see
 [Building and testing an image locally](images.md#building-and-testing-an-image-locally).
 
 **Dependabot** ([.github/dependabot.yml](../.github/dependabot.yml)) keeps the workflow's action
@@ -138,7 +141,7 @@ job, is in [Required checks](security.md#required-checks).
 A push or pull request builds **only the images whose directories changed** (a pull request that
 changes none, and no pipeline file, builds nothing) — a one-line fix to `ci-ruby34` does not
 rebuild every other image or move `latest` on them. Changing the pipeline itself (either
-workflow file, `images.json`, the eight scripts `build-image.yml` runs, or the secret gate's two config files) rebuilds everything; a
+workflow file, `images.json`, the nine scripts `build-image.yml` runs, or the secret gate's two config files) rebuilds everything; a
 change to `.github/vuln-exceptions.json` rebuilds the images whose entries changed. A
 `workflow_dispatch` on a branch other than `main` is planned the same way as a pull request,
 against where the branch left `main`. That is how the automated update PRs get their checks

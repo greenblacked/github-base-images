@@ -696,7 +696,38 @@ else
   cat "$CACHE/test-check-ruleset.log"; fail=1
 fi
 
-# --- 21. zizmor, reported -- the same posture as CI, where
+# --- 21. scripts/check-dockerfiles.sh over every ci-*/Dockerfile.ci, and its
+# --- offline tests. Gating. Every `tar` extraction must pass --no-same-owner and
+# --- --no-same-permissions (a release tarball extracted as root keeps the
+# --- archive's uid/gid and modes, which leaves a tool root runs owned by an
+# --- ordinary uid or world-writable), and no instruction may
+# --- turn TLS verification or apt/package signing off or change the trusted
+# --- CAs (curl -k, trusted=1/Trusted: yes, NODE_TLS_REJECT_UNAUTHORIZED, ...) without a
+# --- reviewed `# lint: allow-tls <reason>`. hadolint has no rule for either.
+# --- The tests also run it over a copy of the real Dockerfiles with the flag
+# --- stripped, so the check cannot quietly stop matching.
+note "Dockerfile tar ownership and TLS denylist"
+./scripts/check-dockerfiles.sh || fail=1
+if ./scripts/test-check-dockerfiles.sh > "$CACHE/test-check-dockerfiles.log" 2>&1; then
+  tail -1 "$CACHE/test-check-dockerfiles.log"
+else
+  cat "$CACHE/test-check-dockerfiles.log"; fail=1
+fi
+
+# --- 22. scripts/check-fs-delta.sh, tested offline against hand-written
+# --- `find` listings. It decides whether the image build passes the "files
+# --- owned by a non-root user" gate in build-image.yml (the part that needs
+# --- Docker runs only in CI), so a comparison that lets an added path through,
+# --- or a listing it cannot read passing as "nothing", must fail here. The
+# --- same suite checks the step's wiring in the workflow.
+note "check-fs-delta offline tests"
+if ./scripts/test-check-fs-delta.sh > "$CACHE/test-check-fs-delta.log" 2>&1; then
+  tail -1 "$CACHE/test-check-fs-delta.log"
+else
+  cat "$CACHE/test-check-fs-delta.log"; fail=1
+fi
+
+# --- 23. zizmor, reported -- the same posture as CI, where
 # --- its findings surface through code scanning rather than a red job. The
 # --- exception is the offline half of the supply-chain gate (unpinned-uses and
 # --- forbidden-uses; the online audits need a GitHub token and run in CI only).
