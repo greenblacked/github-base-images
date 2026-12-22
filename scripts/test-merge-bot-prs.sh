@@ -39,7 +39,7 @@ sha() { printf '%s' "$1" | sha1sum | cut -d' ' -f1; }
 MAIN=$(sha main); OLDMAIN=$(sha old-main)
 DEP_EMAIL='49699333+dependabot[bot]@users.noreply.github.com'
 GHA_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
-CHECKS=("CI result" "Repository secret scan" "CodeQL (workflows)" "Dependency review")
+CHECKS=("CI result" "Repository secret scan" "CodeQL (workflows)" "Dependency review" "Workflow security audit")
 
 # --- fixture writers ------------------------------------------------------------
 # scenario NAME -- an empty stub directory with main's head, and an empty log.
@@ -66,7 +66,7 @@ refresh_commit() { commit "$1" "$2,$3" 'github-actions[bot]' "$GHA_EMAIL" web-fl
 
 # pr N KIND HEAD [LABEL...] -- a candidate PR in the list, with its detail
 # (open, mergeable) and, unless a case replaces them, one bot commit and all
-# four checks green.
+# five checks green.
 pr() {
   local n="$1" kind="$2" head="$3"; shift 3
   local login ref
@@ -88,7 +88,7 @@ pr() {
   detail "$n" "$head" 1 true "$labels"
   if [ "$kind" = dependabot ]; then dep_commit "$head" | jq -s . > "$stub/commits-$n.json"
   else gha_commit "$head" | jq -s . > "$stub/commits-$n.json"; fi
-  checks "$n" success success success success
+  checks "$n" success success success success success
   echo '[]' > "$stub/comments-$n.json"
   files "$n" "ci-node22/Dockerfile.ci"
 }
@@ -125,7 +125,7 @@ pin_marker() {
 
 <!-- pin-bump: unit=${4:-tool-$1} to=1.0.0 class=$2$seen fp=0123456789abcdef -->"
 }
-# checks N S1 S2 S3 S4 -- the latest run of each required check, in
+# checks N S1 S2 S3 S4 S5 -- the latest run of each required check, in
 # CHECKS order: success, failure, cancelled, in_progress, skipped, or none.
 checks() {
   local n="$1"; shift
@@ -235,16 +235,21 @@ check "nothing merged, nothing published" no_writes
 
 echo "case 5: checks that are not all green -> not merged"
 scenario five
-pr 51 pin-bump "$H1"; checks 51 success success in_progress success
-pr 52 pin-bump "$H1"; checks 52 success none success success
-pr 53 pin-bump "$H1"; checks 53 skipped success success success
-pr 54 pin-bump "$H1"; checks 54 success success success failure
-pr 55 pin-bump "$H1"; checks 55 cancelled success success success
+pr 51 pin-bump "$H1"; checks 51 success success in_progress success success
+pr 52 pin-bump "$H1"; checks 52 success none success success success
+pr 53 pin-bump "$H1"; checks 53 skipped success success success success
+pr 54 pin-bump "$H1"; checks 54 success success success failure success
+pr 55 pin-bump "$H1"; checks 55 cancelled success success success success
 # A "CI result" from another app does not stand in for GitHub Actions'.
-pr 56 pin-bump "$H1"; checks 56 none success success success; add_run 56 2000 "CI result" success some-other-app
+pr 56 pin-bump "$H1"; checks 56 none success success success success; add_run 56 2000 "CI result" success some-other-app
 # The latest run of a name wins, both ways.
-pr 57 pin-bump "$H1"; checks 57 failure success success success; add_run 57 3000 "CI result" success
-pr 58 pin-bump "$H1"; checks 58 success success success success; add_run 58 3000 "CI result" failure
+pr 57 pin-bump "$H1"; checks 57 failure success success success success; add_run 57 3000 "CI result" success
+pr 58 pin-bump "$H1"; checks 58 success success success success success; add_run 58 3000 "CI result" failure
+# The supply-chain gate (zizmor, "Workflow security audit") is a required check
+# like the others: red is red, absent is waiting, and green is not enough
+# without the other four.
+pr 59 pin-bump "$H1"; checks 59 success success success success failure
+pr 60 pin-bump "$H1"; checks 60 success success success success none
 run_bot
 check "exit 0: red is a state, not a failure of this job" [ "$rc" -eq 0 ]
 expect 51 status waiting
@@ -256,6 +261,10 @@ expect 55 status red
 expect 56 status waiting
 expect 57 status merged
 expect 58 status red
+expect 59 status red
+check "  the note names the supply-chain gate" bash -c "jq -r 'select(.pr == 59) | .note' '$res' | grep -q 'Workflow security audit (failure)'"
+expect 60 status waiting
+check "  the note says it is missing" bash -c "jq -r 'select(.pr == 60) | .note' '$res' | grep -q 'Workflow security audit (missing)'"
 check "only #57 merged" [ "$(grep '^pr merge' "$log")" = "pr merge 57 --repo o/r --squash --match-head-commit $H1" ]
 check "a red PR is a warning annotation" grep -q '^::warning::#54 pin-bump/tool-54: red: failed on' "$out"
 check "a waiting PR is not" bash -c "! grep -q '^::warning::#51' '$out'"
@@ -303,7 +312,7 @@ check "nothing merged -> nothing published" not_logged '^workflow run'
 
 echo "case 9: a red Dependabot PR behind main is refreshed once"
 scenario nine
-pr 91 dependabot "$H1"; checks 91 failure success success success
+pr 91 dependabot "$H1"; checks 91 failure success success success success
 echo '{"status":"diverged","ahead_by":1,"behind_by":3}' > "$stub/compare-91.json"
 jq -n --arg s "$MERGE" '{head: {sha: $s}}' > "$stub/head-91.json"
 run_bot
@@ -317,7 +326,7 @@ check "  both workflows" logged "workflow run security.yml --repo o/r --ref depe
 check "nothing merged, main not dispatched" not_logged '^(pr merge|workflow run .* --ref main$)'
 # Already refreshed against this main: not again.
 scenario nine-b
-pr 92 dependabot "$H1"; checks 92 failure success success success
+pr 92 dependabot "$H1"; checks 92 failure success success success success
 echo '{"behind_by":3}' > "$stub/compare-92.json"
 marker 92 "$(sha older-head)" "$MAIN"
 run_bot
@@ -325,7 +334,7 @@ expect 92 status red
 check "  no second refresh against the same main" no_writes
 # A marker against an older main does not stop a refresh against the new one.
 scenario nine-c
-pr 93 dependabot "$H1"; checks 93 failure success success success
+pr 93 dependabot "$H1"; checks 93 failure success success success success
 echo '{"behind_by":1}' > "$stub/compare-93.json"
 marker 93 "$(sha older-head)" "$OLDMAIN"
 jq -n --arg s "$MERGE" '{head: {sha: $s}}' > "$stub/head-93.json"
@@ -333,7 +342,7 @@ run_bot
 expect 93 status refreshed
 # Red on a branch that is not behind: the failure is the update's own.
 scenario nine-d
-pr 94 dependabot "$H1"; checks 94 success success success failure
+pr 94 dependabot "$H1"; checks 94 success success success failure success
 echo '{"behind_by":0}' > "$stub/compare-94.json"
 run_bot
 expect 94 status red
@@ -341,7 +350,7 @@ check "  no refresh" no_writes
 # update-branch accepted, but the merge commit does not land in time: CI is
 # left to the next run, which the heal below covers.
 scenario nine-e
-pr 95 dependabot "$H1"; checks 95 failure success success success
+pr 95 dependabot "$H1"; checks 95 failure success success success success
 echo '{"behind_by":2}' > "$stub/compare-95.json"
 jq -n --arg s "$H1" '{head: {sha: $s}}' > "$stub/head-95.json"
 run_bot
@@ -351,7 +360,7 @@ check "  updated" logged "api -X PUT repos/o/r/pulls/95/update-branch -f expecte
 check "  but no dispatch on the old head" not_logged '^workflow run'
 # update-branch refused: an error, and the marker stops a retry on this main.
 scenario nine-f
-pr 96 dependabot "$H1"; checks 96 failure success success success
+pr 96 dependabot "$H1"; checks 96 failure success success success success
 echo '{"behind_by":2}' > "$stub/compare-96.json"
 FAKE_GH_FAIL='update-branch' run_bot
 check "exit 1" [ "$rc" -eq 1 ]
@@ -359,14 +368,14 @@ expect 96 status error
 check "  the marker was posted before the attempt" grep -q '^pr comment 96 ' "$log"
 # The comment refused: no update without a marker.
 scenario nine-g
-pr 97 dependabot "$H1"; checks 97 failure success success success
+pr 97 dependabot "$H1"; checks 97 failure success success success success
 echo '{"behind_by":2}' > "$stub/compare-97.json"
 FAKE_GH_FAIL='^pr comment' run_bot
 expect 97 status error
 check "  no update-branch without its marker" not_logged 'update-branch'
 # Whether it is behind cannot be read: unreadable, no refresh.
 scenario nine-h
-pr 98 dependabot "$H1"; checks 98 failure success success success
+pr 98 dependabot "$H1"; checks 98 failure success success success success
 run_bot
 expect 98 status unreadable
 check "  no refresh on a guess" no_writes
@@ -426,14 +435,25 @@ pr 111 dependabot "$MERGE"
 { dep_commit "$H1"; refresh_commit "$MERGE" "$H1" "$MAIN"; } | jq -s . > "$stub/commits-111.json"
 detail 111 "$MERGE" 2 true
 marker 111 "$H1" "$MAIN"
-checks 111 none success success success
+checks 111 none success success success success
 run_bot
 check "exit 0" [ "$rc" -eq 0 ]
 expect 111 status refreshed
 check "only the workflow whose check is missing" [ "$(grep '^workflow run' "$log")" = "workflow run build-and-push.yml --repo o/r --ref dependabot/github_actions/x-111" ]
+# Only the supply-chain gate missing: Security is dispatched for it, and
+# nothing else.
+scenario eleven-a
+pr 113 dependabot "$MERGE"
+{ dep_commit "$H1"; refresh_commit "$MERGE" "$H1" "$MAIN"; } | jq -s . > "$stub/commits-113.json"
+detail 113 "$MERGE" 2 true
+marker 113 "$H1" "$MAIN"
+checks 113 success success success success none
+run_bot
+expect 113 status refreshed
+check "the workflow that reports it is dispatched" [ "$(grep '^workflow run' "$log")" = "workflow run security.yml --repo o/r --ref dependabot/github_actions/x-113" ]
 # An ordinary Dependabot PR whose checks are missing is just waiting.
 scenario eleven-b
-pr 112 dependabot "$H1"; checks 112 none none none none
+pr 112 dependabot "$H1"; checks 112 none none none none none
 run_bot
 expect 112 status waiting
 check "  nothing dispatched for it" no_writes
@@ -460,7 +480,7 @@ check "  and says to run it by hand" grep -q 'run it by hand to publish what mer
 echo "case 13: dry run"
 scenario thirteen
 pr 131 dependabot "$H1"
-pr 132 dependabot "$H2"; checks 132 failure success success success
+pr 132 dependabot "$H2"; checks 132 failure success success success success
 echo '{"behind_by":1}' > "$stub/compare-132.json"
 run_bot DRY_RUN=1
 check "exit 0" [ "$rc" -eq 0 ]
@@ -495,7 +515,7 @@ expect 144 status error
 
 echo "case 15: refreshes are capped at two per PR in all"
 scenario fifteen
-pr 151 dependabot "$H1"; checks 151 failure success success success
+pr 151 dependabot "$H1"; checks 151 failure success success success success
 echo '{"behind_by":1}' > "$stub/compare-151.json"
 marker 151 "$(sha older-head-1)" "$(sha older-main-1)"
 marker 151 "$(sha older-head-2)" "$OLDMAIN"
@@ -507,7 +527,7 @@ check "  a warning annotation" grep -q '^::warning::#151 .*stale: ' "$out"
 check "  the note says why, and what supersedes it" bash -c "jq -r 'select(.pr == 151) | .note' '$res' | grep -q 'next version of this update opens a new PR that supersedes this one'"
 # Markers by anyone else do not count towards the cap either.
 scenario fifteen-b
-pr 152 dependabot "$H1"; checks 152 failure success success success
+pr 152 dependabot "$H1"; checks 152 failure success success success success
 echo '{"behind_by":1}' > "$stub/compare-152.json"
 marker 152 "$(sha older-head-1)" "$(sha older-main-1)" someone User
 marker 152 "$(sha older-head-2)" "$OLDMAIN" someone User
@@ -517,9 +537,9 @@ expect 152 status refreshed
 
 echo "case 16: no refresh of a branch that does not merge cleanly"
 scenario sixteen
-pr 161 dependabot "$H1"; checks 161 failure success success success; detail 161 "$H1" 1 false
+pr 161 dependabot "$H1"; checks 161 failure success success success success; detail 161 "$H1" 1 false
 echo '{"behind_by":4}' > "$stub/compare-161.json"
-pr 162 dependabot "$H2"; checks 162 failure success success success; detail 162 "$H2" 1 null
+pr 162 dependabot "$H2"; checks 162 failure success success success success; detail 162 "$H2" 1 null
 echo '{"behind_by":4}' > "$stub/compare-162.json"
 run_bot
 check "exit 0" [ "$rc" -eq 0 ]
@@ -547,7 +567,7 @@ expect 174 status waiting
 check "  only #171 merged" [ "$(grep '^pr merge' "$log")" = "pr merge 171 --repo o/r --squash --match-head-commit $H1" ]
 # The same re-check guards a refresh.
 scenario seventeen-b
-pr 175 dependabot "$H1"; checks 175 failure success success success
+pr 175 dependabot "$H1"; checks 175 failure success success success success
 echo '{"behind_by":2}' > "$stub/compare-175.json"
 detail 175 "$H1" 1 true '[{"name":"hold"}]' pr-175.2.json
 run_bot
@@ -557,11 +577,11 @@ check "  no marker, no update-branch" no_writes
 echo "case 18: CI is never dispatched on a Dependabot branch that changes .github/"
 scenario eighteen
 # An action bump, red and behind main: not refreshed, not dispatched.
-pr 181 dependabot "$H1"; checks 181 failure success success success
+pr 181 dependabot "$H1"; checks 181 failure success success success success
 echo '{"behind_by":3}' > "$stub/compare-181.json"
 files 181 .github/workflows/build-image.yml .github/workflows/security.yml
 # A file moved out of .github/ counts too.
-pr 182 dependabot "$H2"; checks 182 failure success success success
+pr 182 dependabot "$H2"; checks 182 failure success success success success
 echo '{"behind_by":3}' > "$stub/compare-182.json"
 jq -n '[{filename: "docs/x.yml", previous_filename: ".github/workflows/x.yml", status: "renamed"}]' > "$stub/files-182.json"
 run_bot
@@ -578,7 +598,7 @@ run_bot
 expect 183 status merged
 # Red and behind, changing only an image directory: refreshed.
 scenario eighteen-c
-pr 184 dependabot "$H1"; checks 184 failure success success success
+pr 184 dependabot "$H1"; checks 184 failure success success success success
 echo '{"behind_by":3}' > "$stub/compare-184.json"
 files 184 ci-python313/Dockerfile.ci
 jq -n --arg s "$MERGE" '{head: {sha: $s}}' > "$stub/head-184.json"
@@ -587,11 +607,11 @@ expect 184 status refreshed
 check "  update-branch and dispatch on the branch" bash -c "grep -q 'update-branch' '$log' && grep -q '^workflow run build-and-push.yml --repo o/r --ref dependabot/github_actions/x-184$' '$log'"
 # The file list cannot be read: no refresh on a guess.
 scenario eighteen-d
-pr 185 dependabot "$H1"; checks 185 failure success success success
+pr 185 dependabot "$H1"; checks 185 failure success success success success
 echo '{"behind_by":3}' > "$stub/compare-185.json"
 echo '{"message":"Server Error"}' > "$stub/files-185.json"; echo 1 > "$stub/files-185.exit"
 # Or is shorter than the PR says it is.
-pr 186 dependabot "$H2"; checks 186 failure success success success
+pr 186 dependabot "$H2"; checks 186 failure success success success success
 echo '{"behind_by":3}' > "$stub/compare-186.json"
 jq '.changed_files = 2' "$stub/pr-186.json" > "$stub/p.tmp" && mv "$stub/p.tmp" "$stub/pr-186.json"
 run_bot
@@ -606,7 +626,7 @@ pr 187 dependabot "$MERGE"
 { dep_commit "$H1"; refresh_commit "$MERGE" "$H1" "$MAIN"; } | jq -s . > "$stub/commits-187.json"
 detail 187 "$MERGE" 2 true
 marker 187 "$H1" "$MAIN"
-checks 187 none success success success
+checks 187 none success success success success
 files 187 .github/workflows/security.yml
 run_bot
 expect 187 status stale
@@ -615,7 +635,7 @@ check "  nothing dispatched" no_writes
 echo "case 19: lifecycle/* PRs (scripts/image-lifecycle.sh): the same rules as pin-bump/*"
 scenario nineteen
 pr 191 lifecycle "$H1"                                   # green, the bot's own commit
-pr 192 lifecycle "$H2"; checks 192 failure success success success
+pr 192 lifecycle "$H2"; checks 192 failure success success success success
 echo '{"behind_by":3}' > "$stub/compare-192.json"
 files 192 ci-python315/Dockerfile.ci
 pr 193 lifecycle "$H3"                                   # a maintainer amended it
@@ -623,7 +643,7 @@ commit "$H3" "$OLDMAIN" 'github-actions[bot]' "$GHA_EMAIL" maintainer m@example.
 pr 194 lifecycle "$H1"                                   # Dependabot's commit shape is not a lifecycle commit
 dep_commit "$H1" | jq -s . > "$stub/commits-194.json"
 pr 195 lifecycle "$H1" hold
-pr 196 lifecycle "$H1"; checks 196 success success in_progress success
+pr 196 lifecycle "$H1"; checks 196 success success in_progress success success
 # Not candidates: a lifecycle/ branch opened by a person, or from a fork.
 jq --arg s "$H2" '. + [{number: 197, user: {login: "someone"}, labels: [], head: {ref: "lifecycle/add-ci-x197", sha: $s, repo: {full_name: "o/r"}}},
                         {number: 198, user: {login: "github-actions[bot]"}, labels: [], head: {ref: "lifecycle/add-ci-x198", sha: $s, repo: {full_name: "fork/r"}}}]' \
@@ -805,7 +825,7 @@ expect 243 status merged
 # The ordinary safety gates are still evaluated, not replaced by policy.
 scenario twentyfour-d
 pr 244 pin-bump "$H1"
-checks 244 failure success success success
+checks 244 failure success success success success
 jq '.mergeable_state = "blocked"' "$stub/pr-244.json" > "$stub/p.tmp" && mv "$stub/p.tmp" "$stub/pr-244.json"
 pr 245 pin-bump "$H2"; pin_marker 245 review 2026-10-28
 jq '.mergeable_state = "blocked"' "$stub/pr-245.json" > "$stub/p.tmp" && mv "$stub/p.tmp" "$stub/pr-245.json"
@@ -815,7 +835,7 @@ expect 245 action "not merged: first-seen cooldown"
 check "red checks and cooldown still cause no writes" no_writes
 # A blocked policy must not disable the existing safe red-branch refresh.
 scenario twentyfour-refresh
-pr 248 dependabot "$H1"; checks 248 failure success success success
+pr 248 dependabot "$H1"; checks 248 failure success success success success
 jq '.mergeable_state = "blocked"' "$stub/pr-248.json" > "$stub/p.tmp" && mv "$stub/p.tmp" "$stub/pr-248.json"
 echo '{"behind_by":1}' > "$stub/compare-248.json"
 jq -n --arg s "$MERGE" '{head: {sha: $s}}' > "$stub/head-248.json"

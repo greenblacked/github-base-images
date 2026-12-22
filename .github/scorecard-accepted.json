@@ -13,7 +13,7 @@
   },
   {
     "rule": "CodeReviewID",
-    "reason": "Single-maintainer repository: automated PRs are merged by the merge bot only after the four required checks pass on their head commit (docs/adr/0008), so most changesets have no human approval by design."
+    "reason": "Single-maintainer repository: automated PRs are merged by the merge bot only after the five required checks pass on their head commit (docs/adr/0008), so most changesets have no human approval by design."
   },
   {
     "rule": "FuzzingID",
@@ -25,6 +25,6 @@
   },
   {
     "rule": "BranchProtectionID",
-    "reason": "main is protected by the `main` ruleset (no deletion, no force push, pull requests required, the four required checks, admin bypass only). Scorecard's top tiers also need two or more approving reviewers and code-owner review, which a single-maintainer repository cannot have, so the check never reaches 10 here. The scorecard-upload job drops this entry, and the alert shows again, whenever main stops having any of those rules."
+    "reason": "main is protected by the `main` ruleset (no deletion, no force push, pull requests required, the five required checks, admin bypass only). Scorecard's top tiers also need two or more approving reviewers and code-owner review, which a single-maintainer repository cannot have, so the check never reaches 10 here. The scorecard-upload job drops this entry, and the alert shows again, whenever main stops having any of those rules."
   }
 ]

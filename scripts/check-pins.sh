@@ -149,6 +149,8 @@ json       | *?/Dockerfile.ci                     | JSON_VERSION       | rubygem
 hadolint   | scripts/lint.sh                      | HADOLINT_VERSION   | github    | hadolint/hadolint
 actionlint | scripts/lint.sh                      | ACTIONLINT_VERSION | github    | rhysd/actionlint
 gitleaks-workflow | .github/tool-pins.env          | GITLEAKS_VERSION  | github    | gitleaks/gitleaks
+buildkit   | .github/tool-pins.env                | BUILDKIT_VERSION   | dockerhub | moby/buildkit
+sbom-scanner | .github/tool-pins.env              | SBOM_SCANNER_VERSION | dockerhub | docker/buildkit-syft-scanner
 az-pyjwt   | ci-cloud/az-overrides.txt            | pyjwt              | pypi      | PyJWT
 az-cryptography | ci-cloud/az-overrides.txt       | cryptography       | pypi      | cryptography
 az-pyopenssl | ci-cloud/az-overrides.txt          | pyopenssl          | pypi      | pyOpenSSL
@@ -191,6 +193,17 @@ resolve_githubtag() {
     "https://api.github.com/repos/$repo/tags?per_page=100" \
     | jq -r '.[].name // empty' | sed 's/^v//' \
     | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1
+}
+
+# A container image on Docker Hub: the newest tag that is a plain release,
+# <major>.<minor>.<patch> with an optional leading `v` (moby/buildkit tags
+# v0.35.2, docker/buildkit-syft-scanner 1.13.0), bare. No -rc, -ubuntu or
+# -rootless variant, and none of the moving tags (latest, master, nightly,
+# stable-1). The most recently updated 100 tags are enough: a release is
+# found within days of its push.
+resolve_dockerhub() {
+  fetch "https://hub.docker.com/v2/repositories/$1/tags?page_size=100&ordering=last_updated" \
+    | jq -r '.results[]?.name // empty' | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -1
 }
 
 resolve_k8s() { fetch https://dl.k8s.io/release/stable.txt | sed 's/^v//'; }
@@ -351,6 +364,7 @@ while IFS='|' read -r name file key resolver arg; do
   latest=""
   case "$resolver" in
     github)       latest=$(resolve_github "$arg" || true) ;;
+    dockerhub)    latest=$(resolve_dockerhub "$arg" || true) ;;
     githubtag)    latest=$(resolve_githubtag "$arg" || true) ;;
     k8s)          latest=$(resolve_k8s || true) ;;
     hashicorp)    latest=$(resolve_hashicorp "$arg" || true) ;;

@@ -267,6 +267,13 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # What the step below verified, by mirror tag: {"mirror-node:22-trixie-slim":
+    # "ghcr.io/<owner>/mirror-node@sha256:..."}. The image jobs build FROM
+    # these exact refs on main (docs/adr/0001, "Digest control"), so the digest
+    # that was resolved, copied and verified is the digest that is built on --
+    # not whatever the mirror tag names when the build job looks again.
+    outputs:
+      refs: ${{ steps.mirror.outputs.refs }}
     permissions:
       contents: read
       packages: write
@@ -284,8 +291,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The BuildKit daemon image, by digest, from .github/tool-pins.env: the
+      # action's own default is a floating tag (docs/security.md, "Pinned
+      # tool versions"). scripts/buildx-pins.sh reads it strictly.
+      - name: Read the BuildKit pins
+        id: pins
+        run: ./scripts/buildx-pins.sh >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ steps.pins.outputs.buildkit_image }}
 
       # Every other mutable reference in this pipeline gets an integrity check:
       # actions are pinned by SHA, downloaded binaries are checksum-verified,
@@ -326,6 +342,7 @@ jobs:
       # the outside world; that is where an integrity control belongs, and
       # nowhere else in this repo should "fix" that default to a digest.
       - name: Mirror upstream bases
+        id: mirror
         # Explicit, not decorative: GitHub's fallback for a `run:` step with no
         # `shell:` is `bash -e {0}` -- errexit WITHOUT pipefail. Under that
         # shell, a failing `docker` inside `resolve_digest` is invisible to
@@ -443,12 +460,25 @@ jobs:
             exit 1
           fi
 
+          # The refs the builds use, one per mirror tag, from the digests just
+          # verified: by digest, so the mirror tag can move afterwards (a
+          # concurrent run, a hand edit) without the builds noticing. A tag
+          # shared by two upstreams would collapse here, so the count is
+          # checked against bases.json rather than assumed.
+          refs=$(jq -c --arg owner "$OWNER" '
+            map({(.tag): "ghcr.io/\($owner)/\(.tag | sub(":[^:/@]+$"; ""))@\(.digest)"}) | add' bases.json)
+          if [ "$(jq 'length' <<<"$refs")" -ne "$actual" ]; then
+            echo "::error::two upstream bases share one mirror tag; the digest refs for the builds would be ambiguous"
+            exit 1
+          fi
+          echo "refs=$refs" >> "$GITHUB_OUTPUT"
+
           jq . bases.json
           {
             echo "### Mirrored bases (this run)"
             echo
             echo "Each base was resolved to a digest, mirrored by that digest (not by tag), and"
-            echo "the mirror verified to resolve back to it."
+            echo "the mirror verified to resolve back to it. The builds on main are FROM that digest."
             echo
             echo "| upstream | mirror tag | digest |"
             echo "|---|---|---|"
@@ -536,6 +566,11 @@ jobs:
       version: ${{ matrix.version }}
       mirror: ${{ matrix.mirror }}
       upstream: ${{ matrix.upstream }}
+      # The mirror ref, by the digest the mirror job verified. Empty when the
+      # mirror job did not run (a pull request, or any branch but main), which
+      # is also when it is not used. `|| '{}'`: fromJSON of an empty string is
+      # an error, and a skipped job's output is empty.
+      base_ref: ${{ fromJSON(needs.mirror.outputs.refs || '{}')[matrix.mirror] || '' }}
 
   # Aggregates the per-image digest manifests into one machine-readable
   # digests.json, so consumers can automate digest pinning instead of copying

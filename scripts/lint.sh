@@ -17,10 +17,11 @@
 # checksum-verified release binaries -- the same pattern as the ci-tools
 # binaries, Composer, and gitleaks in security.yml.
 #
-# zizmor runs best-effort at the end, at the version and hashes
+# zizmor runs at the end, at the version and hashes
 # .github/zizmor-requirements.txt pins for CI (installed hash-checked on
 # Linux, or a zizmor of that version on PATH elsewhere). Its findings are
-# reported, not gating -- the same posture as CI.
+# reported, not gating -- the same posture as CI -- except the supply-chain
+# audits scripts/zizmor-gate.sh names, which gate here as they do in CI.
 set -euo pipefail
 
 # These two are now the only place either engine's version is set: CI runs this
@@ -576,8 +577,118 @@ note "secret scan configuration"
   echo "Trivy $ver: $(printf '%s\n' "$ids" | grep -c .) built-in allow rules disabled; $entries fixture exception(s), $(sed -nE 's/^      - "(.*)"$/\1/p' "$ign" | grep -c .) path(s)"
 ) || fail=1
 
-# --- 18. zizmor, best-effort and non-gating -- the same posture as CI, where
-# --- its findings surface through code scanning rather than a red job.
+# --- 18. The zizmor supply-chain gate (docs/adr/0003, amendment of
+# --- 2026-12-21). security.yml's "Supply-chain audit (gate)" runs zizmor online
+# --- and fails the job on impostor-commit, ref-version-mismatch,
+# --- known-vulnerable-actions, unpinned-uses and forbidden-uses, through
+# --- scripts/zizmor-gate.sh, which is tested offline here. Two things only
+# --- this script can check, because they are about the diff and not the
+# --- result: that the zizmor config is the one every run reads, and that no PR
+# --- can make the gate green by silencing the finding in the same diff -- with
+# --- an inline `# zizmor: ignore[<gated audit>]` or an `ignore:` in the
+# --- config. (Ignores of other audits are untouched.)
+note "zizmor supply-chain gate: offline tests and configuration"
+(
+  gated='impostor-commit|ref-version-mismatch|known-vulnerable-actions|unpinned-uses|forbidden-uses'
+  bad=0
+  err() { echo "error: $*"; bad=1; }
+  [ -s .github/zizmor.yml ] || err ".github/zizmor.yml is missing or empty"
+  # No ignore of a gated audit: inline, or in the config.
+  if grep -rnE "zizmor:[[:space:]]*ignore\[([^]]*[^a-z-])?($gated)([^a-z-][^]]*)?\]" .github; then
+    err "a zizmor ignore comment names an audit the supply-chain gate runs; fix the finding instead"
+  fi
+  if grep -nE '^[[:space:]]*ignore:' .github/zizmor.yml; then
+    err ".github/zizmor.yml ignores findings; the gate's audits are not to be silenced there"
+  fi
+  # The gate and the report read the same config, explicitly.
+  for wf in .github/workflows/*.yml; do
+    while IFS= read -r line; do
+      case "$line" in
+        *'--config .github/zizmor.yml'*|*'--version'*) ;;
+        *) err "$wf: zizmor run without --config .github/zizmor.yml: $line" ;;
+      esac
+    done < <(grep -E '^[[:space:]]+(if .*; then )?zizmor ' "$wf" | sed -E 's/^[[:space:]]+//' || true)
+  done
+  # Both gate runs (CI online, lint offline) are strict about collection: a
+  # workflow zizmor cannot validate is a failure, not a skipped file.
+  for f in .github/workflows/security.yml scripts/lint.sh; do
+    # shellcheck disable=SC2016 # a literal "$zizmor_bin" in the pattern
+    if grep -E '(^|[[:space:]"])(zizmor|"\$zizmor_bin") .*--no-exit-codes' "$f" | grep -vq -- '--strict-collection'; then
+      err "$f: a gate zizmor run (--no-exit-codes) without --strict-collection"
+    fi
+  done
+  # The gate step cannot silently become a report: no continue-on-error, and
+  # it still runs the gate script.
+  awk '/^      - name: Supply-chain audit \(gate\)/ { on = 1; next }
+       on && /^      - name:/ { on = 0 }
+       on && /continue-on-error/ { print "error: the supply-chain gate step has continue-on-error"; bad = 1 }
+       on && /scripts\/zizmor-gate\.sh/ { seen = 1 }
+       END { if (!seen) { print "error: security.yml has no Supply-chain audit (gate) step that runs scripts/zizmor-gate.sh"; bad = 1 } exit bad }' \
+    .github/workflows/security.yml || bad=1
+  [ "$bad" -eq 0 ] || exit 1
+  if ./scripts/test-zizmor-gate.sh > "$CACHE/test-zizmor-gate.log" 2>&1; then
+    tail -1 "$CACHE/test-zizmor-gate.log"
+  else
+    cat "$CACHE/test-zizmor-gate.log"; exit 1
+  fi
+) || fail=1
+
+# --- 19. The supply chain of the build itself (docs/security.md, "Pinned tool
+# --- versions"; docs/adr/0001, "Digest control"). Three things the signing
+# --- build trusts that nothing else checked, each wired through a few lines of
+# --- workflow that a later edit could undo without any test noticing:
+# --- the BuildKit daemon and the SBOM generator image (pinned by digest in
+# --- .github/tool-pins.env, read by scripts/buildx-pins.sh, tested offline here
+# --- along with the wiring in every workflow); and, on main, the base image
+# --- the build is FROM, which is the mirror ref by the digest the mirror job
+# --- verified, never the mirror tag the build job would resolve again.
+note "BuildKit and SBOM generator pins; the build's base is the verified mirror digest"
+if ./scripts/test-buildx-pins.sh > "$CACHE/test-buildx-pins.log" 2>&1; then
+  tail -1 "$CACHE/test-buildx-pins.log"
+else
+  cat "$CACHE/test-buildx-pins.log"; fail=1
+fi
+(
+  bad=0
+  err() { echo "error: $*"; bad=1; }
+  bi=.github/workflows/build-image.yml bp=.github/workflows/build-and-push.yml
+  base=$(grep -E '^      BUILD_BASE_IMAGE:' "$bi" || true)
+  case "$base" in
+    *'inputs.base_ref'*) ;;
+    *) err "$bi: BUILD_BASE_IMAGE on main is not inputs.base_ref, the mirror ref by the digest the mirror job verified" ;;
+  esac
+  case "$base" in
+    *'inputs.mirror'*|*format*) err "$bi: BUILD_BASE_IMAGE builds the mirror ref from its tag; on main it must be the digest the mirror job verified (inputs.base_ref)" ;;
+  esac
+  grep -qE '^      refs: [$][{][{] steps[.]mirror[.]outputs[.]refs [}][}]' "$bp" \
+    || err "$bp: the mirror job does not output the verified refs (steps.mirror.outputs.refs)"
+  grep -qE '^      base_ref: [$][{][{] fromJSON[(]needs[.]mirror[.]outputs[.]refs' "$bp" \
+    || err "$bp: the image job does not pass base_ref from the mirror job's outputs"
+  awk '/^      - name: Check the base is the digest the mirror job verified/ { on = 1; next }
+       on && /^      - name:/ { on = 0 }
+       on && /^        if: github.event_name != .pull_request. && github.ref == .refs\/heads\/main./ { seen = 1 }
+       END { exit !seen }' "$bi" \
+    || err "$bi: no main-only 'Check the base is the digest the mirror job verified' step"
+  [ "$bad" -eq 0 ]
+) || fail=1
+
+# --- 20. scripts/check-ruleset.sh, tested offline against hand-written rule
+# --- lists: what main's ruleset must enforce lives in
+# --- .github/ruleset-expected.json (every required check bound to GitHub
+# --- Actions, squash the only merge method), and security.yml reports any
+# --- difference as a warning -- report only, since a repository setting is
+# --- not part of a pull request. The same suite checks the expected file.
+note "check-ruleset offline tests"
+if ./scripts/test-check-ruleset.sh > "$CACHE/test-check-ruleset.log" 2>&1; then
+  tail -1 "$CACHE/test-check-ruleset.log"
+else
+  cat "$CACHE/test-check-ruleset.log"; fail=1
+fi
+
+# --- 21. zizmor, reported -- the same posture as CI, where
+# --- its findings surface through code scanning rather than a red job. The
+# --- exception is the offline half of the supply-chain gate (unpinned-uses and
+# --- forbidden-uses; the online audits need a GitHub token and run in CI only).
 # --- The version, and the hash of each linux wheel, are the ones CI installs:
 # --- .github/zizmor-requirements.txt, which the pin-bump bot moves. On Linux it
 # --- is installed the way CI installs it, into a venv cached per version, by
@@ -586,7 +697,7 @@ note "secret scan configuration"
 # --- file lists linux wheels only) a zizmor already on PATH is used, but only
 # --- when it is that version.
 zizmor_version=$(sed -nE 's/^zizmor==([^[:space:]]+).*/\1/p' .github/zizmor-requirements.txt)
-note "zizmor $zizmor_version (best-effort, reported not gating)"
+note "zizmor $zizmor_version (reported; the supply-chain audits gate)"
 zizmor_bin=""
 if [ -z "$zizmor_version" ]; then
   echo "error: no zizmor== pin in .github/zizmor-requirements.txt"; fail=1
@@ -615,7 +726,42 @@ if [ -z "$zizmor_bin" ] && [ -n "$zizmor_version" ] && command -v zizmor >/dev/n
   zizmor_bin=$(command -v zizmor)
 fi
 if [ -n "$zizmor_bin" ]; then
-  "$zizmor_bin" --no-progress --offline . || true
+  "$zizmor_bin" --no-progress --offline --config .github/zizmor.yml . || true
+  # --no-exit-codes: a finding is not an exit status here, only a run that
+  # could not finish is, and that fails the check. --strict-collection: a
+  # workflow zizmor cannot validate is a failed run, not a warning and a file
+  # that no audit looked at. Logs go to stderr, JSON to stdout.
+  if "$zizmor_bin" --no-progress --offline --no-exit-codes --strict-collection --config .github/zizmor.yml --format json . \
+       > "$CACHE/zizmor-offline.json" 2> "$CACHE/zizmor-offline.err"; then
+    ./scripts/zizmor-gate.sh "$CACHE/zizmor-offline.json" || fail=1
+  else
+    cat "$CACHE/zizmor-offline.err"; echo "error: zizmor did not complete"; fail=1
+  fi
+  # Planted defect: next to a valid workflow, one zizmor cannot validate (a
+  # value the schema rejects, plus an unpinned action) must make only
+  # --strict-collection fail. Without the flag zizmor skips that file with a
+  # warning and audits the clean valid one: exit 0 (the control run keeps
+  # zizmor's own exit codes, so any finding in it would also fail). That proves
+  # the strict run below is what rejects the file, not some other failure.
+  zizmor_plant=$(mktemp -d "$CACHE/zizmor-plant.XXXXXX")
+  mkdir -p "$zizmor_plant/.github/workflows"
+  printf '%s\n' 'on: push' 'permissions: {}' 'jobs:' '  j:' '    runs-on: ubuntu-latest' \
+    '    steps:' '      - run: echo ok' \
+    > "$zizmor_plant/.github/workflows/valid.yml"
+  printf '%s\n' 'on: push' 'jobs:' '  j:' '    runs-on: ubuntu-latest' '    timeout-minutes: abc' \
+    '    steps:' '      - uses: evil/thing@v1' > "$zizmor_plant/.github/workflows/planted.yml"
+  if ! "$zizmor_bin" --no-progress --offline --config .github/zizmor.yml \
+       --format json "$zizmor_plant" > "$zizmor_plant/lax.json" 2> "$zizmor_plant/lax.txt"; then
+    echo "error: zizmor self-test control run (no --strict-collection) failed; the planted check proves nothing"; fail=1
+  elif "$zizmor_bin" --no-progress --offline --no-exit-codes --strict-collection --config .github/zizmor.yml \
+       --format json "$zizmor_plant" > "$zizmor_plant/out.json" 2> "$zizmor_plant/err.txt"; then
+    echo "error: zizmor --strict-collection passed a workflow it could not validate; the gate would skip such files"; fail=1
+  elif ! grep -q 'failed to load .*planted\.yml as workflow' "$zizmor_plant/err.txt"; then
+    cat "$zizmor_plant/err.txt"; echo "error: zizmor --strict-collection failed, but not on the planted workflow"; fail=1
+  else
+    echo "zizmor --strict-collection rejects an unvalidatable workflow the default run skips (planted defect)"
+  fi
+  rm -rf "$zizmor_plant"
 elif [ -n "$zizmor_version" ]; then
   echo "zizmor $zizmor_version not available -- skipped (Linux: python3 with venv and pip; elsewhere: zizmor $zizmor_version on PATH)"
 fi

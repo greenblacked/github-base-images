@@ -747,6 +747,60 @@ rc=0; "$bump" --root "$t" --unit az-cryptography --to 50.0.4 --quiet --format js
 check "a yanked wheel: exit 1, error" [ "$rc:$(field "$work/r5n.json" az-cryptography status)" = "1:error" ]
 check "  cryptography untouched" [ "$(grep -A12 '^cryptography==' "$t/ci-cloud/az-overrides.txt")" = "$(grep -A12 '^cryptography==' "$work/fivef.snap/ci-cloud/az-overrides.txt")" ]
 
+echo "case 5f2: the BuildKit and SBOM-generator images are pinned by the index digest Docker Hub serves"
+t=$(new_tree fivef2); cp -a "$t" "$work/fivef2.snap"
+force "$t/.github/tool-pins.env" BUILDKIT_VERSION 0.35.1
+force "$t/.github/tool-pins.env" BUILDKIT_SHA256 "$(fake bk-old)"
+force "$t/.github/tool-pins.env" SBOM_SCANNER_VERSION 1.12.1
+force "$t/.github/tool-pins.env" SBOM_SCANNER_SHA256 "$(fake sc-old)"
+cp -a "$t" "$work/fivef2.base"
+hub_tag() { # REPO TAG DIGEST-LABEL PUSHED [MEDIA-TYPE]
+  local f; f="hub-$(printf '%s-%s' "$1" "$2" | tr '/' '_').json"
+  jq -nc --arg n "$2" --arg d "sha256:$(fake "$3")" --arg p "$4" --arg m "${5:-application/vnd.oci.image.index.v1+json}" \
+    '{name: $n, media_type: $m, digest: $d, tag_last_pushed: $p}' > "$fx/$f"
+  reserve "https://hub.docker.com/v2/repositories/$1/tags/$2" "$f"
+}
+# buildkit tags carry a leading v, the scanner's do not.
+hub_tag moby/buildkit v0.35.2 bk-2 "$OLD"
+hub_tag docker/buildkit-syft-scanner 1.13.0 sc-13 "$OLD"
+rc=0; "$bump" --root "$t" --unit buildkit --to 0.35.2 --quiet --format json > "$work/r5q.json" 2>/dev/null || rc=$?
+check "buildkit: exit 0, bumped, auto (a release past the cooldown, a registry-published digest)" [ "$rc:$(field "$work/r5q.json" buildkit status):$(field "$work/r5q.json" buildkit class)" = "0:bumped:auto" ]
+expect_pin "$t" .github/tool-pins.env BUILDKIT_VERSION 0.35.2
+expect_pin "$t" .github/tool-pins.env BUILDKIT_SHA256 "$(fake bk-2)"
+check "  nothing else moved: no other file" [ "$(changed_files "$t" "$work/fivef2.base")" = ".github/tool-pins.env" ]
+check "  not the scanner either" [ "$(grep '^SBOM_SCANNER_' "$t/.github/tool-pins.env")" = "$(grep '^SBOM_SCANNER_' "$work/fivef2.base/.github/tool-pins.env")" ]
+check "  the integrity source is Docker Hub's tag record" bash -c "jq -r '.[0].integrity_urls[0]' '$work/r5q.json' | grep -qx 'https://hub.docker.com/v2/repositories/moby/buildkit/tags/v0.35.2'"
+check "  and the lines are still strict KEY=value" [ "$(grep -cxE '(BUILDKIT|SBOM_SCANNER)_(VERSION=[0-9.]+|SHA256=[0-9a-f]{64})' "$t/.github/tool-pins.env")" -eq 4 ]
+rc=0; BUILDX_PINS_FILE="$t/.github/tool-pins.env" "$here/buildx-pins.sh" > "$work/pins.out" 2>&1 || rc=$?
+check "  scripts/buildx-pins.sh reads it" [ "$rc" -eq 0 ]
+check "  as the pinned reference" grep -qx "buildkit_image=moby/buildkit:v0.35.2@sha256:$(fake bk-2)" "$work/pins.out"
+rc=0; "$bump" --root "$t" --unit sbom-scanner --to 1.13.0 --quiet --format json > "$work/r5r.json" 2>/dev/null || rc=$?
+check "sbom-scanner: bumped, auto" [ "$rc:$(field "$work/r5r.json" sbom-scanner status):$(field "$work/r5r.json" sbom-scanner class)" = "0:bumped:auto" ]
+expect_pin "$t" .github/tool-pins.env SBOM_SCANNER_VERSION 1.13.0
+expect_pin "$t" .github/tool-pins.env SBOM_SCANNER_SHA256 "$(fake sc-13)"
+# A tag pushed two days ago: deferred, with the clock Docker Hub gives.
+hub_tag moby/buildkit v0.35.3 bk-3 "$FRESH"
+t=$(new_tree fivef2b); cp -a "$work/fivef2.base/.github/tool-pins.env" "$t/.github/tool-pins.env"; cp -a "$t" "$work/fivef2b.snap"
+rc=0; "$bump" --root "$t" --unit buildkit --to 0.35.3 --quiet --format json > "$work/r5s.json" 2>/dev/null || rc=$?
+check "a tag pushed 2 days ago: deferred" [ "$rc:$(field "$work/r5s.json" buildkit status)" = "0:deferred" ]
+check "  nothing edited" [ -z "$(changed_files "$t" "$work/fivef2b.snap")" ]
+# A major version is a review bump with its own first-seen clock.
+hub_tag moby/buildkit v1.0.0 bk-100 "$OLD"
+rc=0; "$bump" --root "$t" --unit buildkit --to 1.0.0 --quiet --format json > "$work/r5t.json" 2>/dev/null || rc=$?
+check "a major version: bumped as review" [ "$rc:$(field "$work/r5t.json" buildkit status):$(field "$work/r5t.json" buildkit class)" = "0:bumped:review" ]
+# A single-platform digest would fail on the other architecture at build time.
+t=$(new_tree fivef2c); cp -a "$work/fivef2.base/.github/tool-pins.env" "$t/.github/tool-pins.env"; cp -a "$t" "$work/fivef2c.snap"
+hub_tag moby/buildkit v0.35.4 bk-4 "$OLD" application/vnd.oci.image.manifest.v1+json
+rc=0; "$bump" --root "$t" --unit buildkit --to 0.35.4 --quiet --format json > "$work/r5u.json" 2>/dev/null || rc=$?
+check "a digest that is not an image index: exit 1, error" [ "$rc:$(field "$work/r5u.json" buildkit status)" = "1:error" ]
+check "  says what it was" bash -c "jq -r '.[0].error' '$work/r5u.json' | grep -q 'not an image index'"
+check "  nothing edited" [ -z "$(changed_files "$t" "$work/fivef2c.snap")" ]
+# A tag that does not exist.
+serve "https://hub.docker.com/v2/repositories/moby/buildkit/tags/v0.35.5" @404
+rc=0; "$bump" --root "$t" --unit buildkit --to 0.35.5 --quiet --format json > "$work/r5v.json" 2>/dev/null || rc=$?
+check "a tag Docker Hub does not have: deferred (no date to start the cooldown from), never bumped" [ "$rc:$(field "$work/r5v.json" buildkit status)" = "0:deferred" ]
+check "  nothing edited" [ -z "$(changed_files "$t" "$work/fivef2c.snap")" ]
+
 echo "case 5g: the AWS CLI is hashed only after AWS's signature verifies"
 if command -v gpg >/dev/null && command -v gpgv >/dev/null; then
   t=$(new_tree fiveg); cp -a "$t" "$work/fiveg.snap"
@@ -1676,9 +1730,9 @@ EOF
 chmod +x "$work/bin/gh"
 
 # CI result red: present, so it must not be dispatched again.
-CHECKS_ALL='{"total_count":4,"check_runs":[{"name":"CI result","conclusion":"failure"},
+CHECKS_ALL='{"total_count":5,"check_runs":[{"name":"CI result","conclusion":"failure"},
   {"name":"Repository secret scan","conclusion":"success"},{"name":"CodeQL (workflows)","conclusion":"success"},
-  {"name":"Dependency review","conclusion":"success"}]}'
+  {"name":"Dependency review","conclusion":"success"},{"name":"Workflow security audit","conclusion":"success"}]}'
 CHECKS_NONE='{"total_count":0,"check_runs":[]}'
 
 # scenario NAME -- fresh origin (main at the baseline pins), a clean clone to

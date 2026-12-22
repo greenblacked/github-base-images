@@ -129,8 +129,17 @@ jobs:
           # credentials in .git/config is pure exposure (zizmor: artipacked).
           persist-credentials: false
 
+      # The BuildKit daemon image, by digest, from .github/tool-pins.env: the
+      # action's own default is a floating tag (docs/security.md, "Pinned
+      # tool versions"). scripts/buildx-pins.sh reads it strictly.
+      - name: Read the BuildKit pins
+        id: pins
+        run: ./scripts/buildx-pins.sh >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ steps.pins.outputs.buildkit_image }}
 
       # For the signature, attestation and freshness reads. GITHUB_TOKEN can
       # read a package linked to this repository whether or not it is public,

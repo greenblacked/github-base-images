@@ -3,7 +3,7 @@
 #
 # This workflow no longer turns on GitHub auto-merge, and merges nothing.
 # merge-bot-prs.yml merges every Dependabot pull request, majors included,
-# once its four required checks have passed on its head commit: the full
+# once its five required checks have passed on its head commit: the full
 # build, smoke tests and vulnerability gate are the safety net, and the owner
 # wants no manual step. The label stays so a major is easy to spot in the
 # history; `hold` is the label that stops a merge. The file keeps its old name
@@ -107,5 +107,5 @@ jobs:
               echo "- ${FROM:-?} -> ${TO:-?}, update type: ${UPDATE_TYPE:-unknown (treated as major: labelled needs-review)}"
             fi
             echo
-            echo "merge-bot-prs.yml merges this pull request once its four required checks pass, labelled or not. Add the \`hold\` label to stop it."
+            echo "merge-bot-prs.yml merges this pull request once its five required checks pass, labelled or not. Add the \`hold\` label to stop it."
           } >> "$GITHUB_STEP_SUMMARY"

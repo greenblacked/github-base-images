@@ -16,7 +16,7 @@ version: 2
 # It is acceptable here because the daily rebuild plus the Trivy gate already
 # catch a vulnerable Debian package without waiting for a base-image bump.
 #
-# Every update -- majors included -- merges itself once all four required
+# Every update -- majors included -- merges itself once all five required
 # checks are green on its head commit, via .github/workflows/merge-bot-prs.yml.
 # A `hold` label stops one. Majors are labelled needs-review as information
 # (.github/workflows/dependabot-auto-merge.yml).
