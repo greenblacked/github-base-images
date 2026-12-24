@@ -72,7 +72,7 @@ RUN npm install --global "npm@${NPM_VERSION}" \
 # undici >= 6.28.1 and tar >= 7.5.24; test.sh asserts those floors whichever
 # way they arrive. The tar pin stays on major 7: tar 8 is a rewrite that npm 12
 # cannot use (`npm pack` fails), and the same-major rule above refuses it.
-ARG NPM_BRACE_EXPANSION_VERSION=5.1.4
+ARG NPM_BRACE_EXPANSION_VERSION=5.1.6
 ARG NPM_UNDICI_VERSION=6.29.2
 ARG NPM_TAR_VERSION=7.5.24
 RUN set -eu; \
