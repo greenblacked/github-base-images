@@ -182,9 +182,9 @@ RUN /opt/az/bin/python3 -m pip install --no-cache-dir --disable-pip-version-chec
 # needs no exception. A future SDK that bundles new fixtures fails the gate
 # until each one is deleted here or reviewed into that file.
 ARG TARGETARCH
-ARG GCLOUD_VERSION=596.0.1
-ARG GCLOUD_SHA256_AMD64=75a98e5fd27078170a9ad33ff87a630d1248595cacf91b464a9c341b2213de61
-ARG GCLOUD_SHA256_ARM64=e0fff126166fb79a68c069db7603c8614a934160ca2077330f822359b8323b00
+ARG GCLOUD_VERSION=596.0.2
+ARG GCLOUD_SHA256_AMD64=afa23b16c3c9fafd20eaab4b538d945584d8d5696adcd4a4183f0cc878ca974b
+ARG GCLOUD_SHA256_ARM64=30a6304684631dde78e612c28a341bb96428b88a119f988f026e5ed8c4212868
 RUN case "${TARGETARCH}" in \
         amd64) gcarch=x86_64 sum="${GCLOUD_SHA256_AMD64}" ;; \
         arm64) gcarch=arm sum="${GCLOUD_SHA256_ARM64}" ;; \
