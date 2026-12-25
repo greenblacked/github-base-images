@@ -403,6 +403,16 @@ else
   cat "$CACHE/test-image-lifecycle.log"; fail=1
 fi
 
+# --- 9b. scripts/strip-footers.sh, which edits pull request and issue
+# --- descriptions with a write token, against a fake gh: it must remove a
+# --- trailing footer and nothing else, from nobody else's text.
+note "strip-footers offline tests"
+if ./scripts/test-strip-footers.sh > "$CACHE/test-strip-footers.log" 2>&1; then
+  tail -1 "$CACHE/test-strip-footers.log"
+else
+  cat "$CACHE/test-strip-footers.log"; fail=1
+fi
+
 # --- 10. scripts/verify-ref.sh, the bounded retry around build-image.yml's
 # --- post-sign verification, tested offline with a fake check-published.sh
 # --- and a fake sleep. It decides whether a just-published image's
