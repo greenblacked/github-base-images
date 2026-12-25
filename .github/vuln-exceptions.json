@@ -28,13 +28,14 @@
   {
     "image": "ci-cloud",
     "id": "CVE-2026-97044",
-    "package": "stdlib",
-    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
-    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for gcloud-crc32c yet (kubectl is not covered: its findings are for its pin bump to 1.38.0, not for this entry).",
+    "package": "stdlib, golang.org/x/net",
+    "installed": "stdlib v1.27.4 (gcloud-crc32c); golang.org/x/net v0.63.0 (kubectl)",
+    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for gcloud-crc32c yet; kubectl 1.38.0, the latest release (checked 2026-12-25: dl.k8s.io/release/stable.txt), carries golang.org/x/net v0.63.0, still below the fixed 0.64.0, and only a kubectl release with 0.64.0 (or later) can carry the fix.",
     "upstream": "https://cloud.google.com/sdk/docs/release-notes",
     "expires": "2027-03-21",
     "paths": [
-      "opt/google-cloud-sdk/bin/gcloud-crc32c"
+      "opt/google-cloud-sdk/bin/gcloud-crc32c",
+      "usr/local/bin/kubectl"
     ]
   },
   {
@@ -844,7 +845,7 @@
     "id": "CVE-2026-78667",
     "package": "stdlib",
     "installed": "v1.24.11 (gitleaks)",
-    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.9, 1.27.2 or later can carry the fix. Pinned grype 0.121.3 and syft 1.57.2 are built with go1.27.3 and are not affected, so their paths are gone.",
+    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.9, 1.27.2 or later can carry the fix.",
     "upstream": "https://github.com/gitleaks/gitleaks/releases",
     "expires": "2027-03-08",
     "paths": [
@@ -856,7 +857,7 @@
     "id": "CVE-2026-78669",
     "package": "stdlib",
     "installed": "v1.24.11 (gitleaks)",
-    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.9 or later can carry the fix. Pinned grype 0.121.3 and syft 1.57.2 are built with go1.27.3 and are not affected, so their paths are gone.",
+    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.9 or later can carry the fix.",
     "upstream": "https://github.com/gitleaks/gitleaks/releases",
     "expires": "2027-03-08",
     "paths": [
@@ -868,7 +869,7 @@
     "id": "CVE-2026-97031",
     "package": "stdlib",
     "installed": "v1.24.11 (gitleaks)",
-    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.9, 1.27.2 or later can carry the fix. Pinned grype 0.121.3 and syft 1.57.2 are built with go1.27.3 and are not affected, so their paths are gone.",
+    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.9, 1.27.2 or later can carry the fix.",
     "upstream": "https://github.com/gitleaks/gitleaks/releases",
     "expires": "2027-03-08",
     "paths": [
@@ -892,7 +893,7 @@
     "id": "CVE-2026-111943",
     "package": "stdlib",
     "installed": "v1.24.11 (gitleaks)",
-    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.10, 1.27.3 or later can carry the fix. Pinned grype 0.121.3 and syft 1.57.2 are built with go1.27.3 and are not affected, so their paths are gone.",
+    "reason": "Compiled into gitleaks 8.30.1, still the latest release on 2026-12-08 (no newer tag since 2026-03-21; `go version -m` reports go1.24.11); only a gitleaks release built with Go 1.26.10, 1.27.3 or later can carry the fix.",
     "upstream": "https://github.com/gitleaks/gitleaks/releases",
     "expires": "2027-03-08",
     "paths": [
@@ -915,64 +916,71 @@
     "image": "ci-security",
     "id": "CVE-2026-97044",
     "package": "stdlib, golang.org/x/net",
-    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy); golang.org/x/net v0.62.0 (trivy)",
-    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4 and golang.org/x/net v0.62.0, still below the fixed 0.64.0; only a release built with Go 1.26.12 or 1.27.5 (or later) or golang.org/x/net 0.64.0 can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: cosign 3.1.7 and the grype 0.124.0 and syft 1.58.0 releases are for their pin bumps, not for this entry).",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy), v1.27.3 (cosign); golang.org/x/net v0.62.0 (trivy), v0.63.0 (grype, syft)",
+    "reason": "Compiled into the newest releases of five vendor binaries (checked 2026-12-25): gitleaks 8.30.1 is built with go1.24.11, trivy 0.77.0 with go1.27.4 and golang.org/x/net v0.62.0 and cosign 3.1.7 with go1.27.3, while grype 0.124.0 and syft 1.58.0 carry golang.org/x/net v0.63.0; only a release built with Go 1.26.12 or 1.27.5 (or later) (gitleaks, trivy, cosign) and with golang.org/x/net 0.64.0 (or later) (trivy, grype, syft) can carry the fix, and none is published for these tools yet.",
     "upstream": "https://github.com/aquasecurity/trivy/releases",
     "expires": "2027-03-21",
     "paths": [
       "usr/local/bin/gitleaks",
-      "usr/local/bin/trivy"
+      "usr/local/bin/trivy",
+      "usr/local/bin/cosign",
+      "usr/local/bin/grype",
+      "usr/local/bin/syft"
     ]
   },
   {
     "image": "ci-security",
     "id": "CVE-2026-97048",
     "package": "stdlib",
-    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy)",
-    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: their bumps are separate).",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy), v1.27.3 (cosign)",
+    "reason": "Compiled into the newest releases of three vendor binaries (checked 2026-12-25): gitleaks 8.30.1 is built with go1.24.11, trivy 0.77.0 with go1.27.4 and cosign 3.1.7 with go1.27.3; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet.",
     "upstream": "https://github.com/aquasecurity/trivy/releases",
     "expires": "2027-03-21",
     "paths": [
       "usr/local/bin/gitleaks",
-      "usr/local/bin/trivy"
+      "usr/local/bin/trivy",
+      "usr/local/bin/cosign"
     ]
   },
   {
     "image": "ci-security",
     "id": "CVE-2026-97049",
     "package": "stdlib",
-    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy)",
-    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: their bumps are separate).",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy), v1.27.3 (cosign)",
+    "reason": "Compiled into the newest releases of three vendor binaries (checked 2026-12-25): gitleaks 8.30.1 is built with go1.24.11, trivy 0.77.0 with go1.27.4 and cosign 3.1.7 with go1.27.3; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet.",
     "upstream": "https://github.com/aquasecurity/trivy/releases",
     "expires": "2027-03-21",
     "paths": [
       "usr/local/bin/gitleaks",
-      "usr/local/bin/trivy"
+      "usr/local/bin/trivy",
+      "usr/local/bin/cosign"
     ]
   },
   {
     "image": "ci-security",
     "id": "CVE-2026-97053",
     "package": "stdlib",
-    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy)",
-    "reason": "Compiled into the newest releases of two vendor binaries: gitleaks 8.30.1, the latest release (no newer tag since 2026-03-21), is built with go1.24.11; trivy 0.77.0, the latest release (checked 2026-12-21), is built with go1.27.4; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet (cosign, grype and syft are not covered: their bumps are separate).",
+    "installed": "stdlib v1.24.11 (gitleaks), v1.27.4 (trivy), v1.27.3 (cosign)",
+    "reason": "Compiled into the newest releases of three vendor binaries (checked 2026-12-25): gitleaks 8.30.1 is built with go1.24.11, trivy 0.77.0 with go1.27.4 and cosign 3.1.7 with go1.27.3; only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for these tools yet.",
     "upstream": "https://github.com/aquasecurity/trivy/releases",
     "expires": "2027-03-21",
     "paths": [
       "usr/local/bin/gitleaks",
-      "usr/local/bin/trivy"
+      "usr/local/bin/trivy",
+      "usr/local/bin/cosign"
     ]
   },
   {
     "image": "ci-security",
     "id": "CVE-2026-97050",
     "package": "stdlib",
-    "installed": "stdlib v1.27.4 (trivy)",
-    "reason": "Compiled into trivy 0.77.0, the latest release (checked 2026-12-21), which is built with go1.27.4; only a release built with Go 1.27.5 (or later) can carry the fix (this advisory has no 1.26.x fix), and none is published for trivy yet (cosign is not covered: its bump is separate).",
+    "installed": "stdlib v1.27.4 (trivy), v1.27.3 (cosign)",
+    "reason": "Compiled into the newest releases of two vendor binaries (checked 2026-12-25): trivy 0.77.0 is built with go1.27.4 and cosign 3.1.7 with go1.27.3; only a release built with Go 1.27.5 (or later) can carry the fix (this advisory has no 1.26.x fix), and none is published for these tools yet.",
     "upstream": "https://github.com/aquasecurity/trivy/releases",
     "expires": "2027-03-21",
     "paths": [
-      "usr/local/bin/trivy"
+      "usr/local/bin/trivy",
+      "usr/local/bin/cosign"
     ]
   },
   {
@@ -1056,12 +1064,13 @@
     "image": "ci-tools",
     "id": "CVE-2026-97044",
     "package": "golang.org/x/net, stdlib",
-    "installed": "golang.org/x/net v0.62.0 (terraform); stdlib v1.26.11 (terraform)",
-    "reason": "Compiled into terraform 1.17.3, the latest release (checked 2026-12-21: releases.hashicorp.com index), which is built with go1.26.11 and golang.org/x/net v0.62.0; only a release with golang.org/x/net 0.64.0 or built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for terraform yet (kubectl is not covered: its findings are for its pin bump to 1.38.0, not for this entry).",
+    "installed": "golang.org/x/net v0.62.0 (terraform), v0.63.0 (kubectl); stdlib v1.26.11 (terraform)",
+    "reason": "Compiled into the newest releases of two vendor binaries: terraform 1.17.3, the latest release (checked 2026-12-25: releases.hashicorp.com index), is built with go1.26.11 and golang.org/x/net v0.62.0, and kubectl 1.38.0, the latest release (checked 2026-12-25: dl.k8s.io/release/stable.txt), carries golang.org/x/net v0.63.0, still below the fixed 0.64.0; only a release with golang.org/x/net 0.64.0 (or later) and, for terraform, built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for either yet.",
     "upstream": "https://github.com/hashicorp/terraform/releases",
     "expires": "2027-03-21",
     "paths": [
-      "usr/local/bin/terraform"
+      "usr/local/bin/terraform",
+      "usr/local/bin/kubectl"
     ]
   },
   {
