@@ -53,11 +53,13 @@
 # that merge gives: a new head commit would void the maintainer's approval of
 # the bot's workflow runs, but a clean textual merge is not enough -- a shared
 # pin (npm, Playwright, Composer) bumped before the lifecycle added an image
-# merges cleanly and leaves the new image's copy behind. One targeting an
-# older version gets its branch rebuilt and
-# force-pushed (the branch belongs to this workflow) and its title and body
-# rewritten. A PR a maintainer closed unmerged is not reopened for the same
-# version.
+# merges cleanly and leaves the new image's copy behind. And a branch that is
+# behind the base with a required check failed on its head is rebuilt whatever
+# the tree: it was judged against an older base, and a re-run would use the same
+# one (ci_red). Up to date, a red one stays. One targeting an older version gets
+# its branch rebuilt and force-pushed (the branch belongs to this workflow) and
+# its title and body rewritten. A PR a maintainer closed unmerged is not
+# reopened for the same version.
 #
 # Units are processed one per child process, so a failure in one -- even one
 # that trips errexit -- is recorded and the rest still run. The exit status is
@@ -260,22 +262,30 @@ one_unit() {
       # gets a marker merge-bot-prs.sh can read. Its clock starts today.
       note="${note}rebuilt to record its first-seen date. "
     elif [ -n "$remote_sha" ] && keeps_head "$remote_sha"; then
-      if [ "$prev_class" = auto ] && [ -z "$merge_tree" ]; then
+      local red=""
+      if [ -n "$merge_tree" ] && red=$(ci_red "$remote_sha"); then
+        # Rebuilt below; merge_tree and heal_if_same stay empty, so nothing
+        # there heals it. The first-seen clock follows the values, as for
+        # any rebuild.
+        note="${note}rebuilt because the branch was behind $base and '$red' failed on ${remote_sha:0:12}, a result from an older $base. "
+        merge_tree=""
+      elif [ "$prev_class" = auto ] && [ -z "$merge_tree" ]; then
         # Up to date with the base: nothing a bump could add.
         heal "$remote_sha"
         return $?
+      else
+        # A review PR is still inside (or near) its first-seen cooldown, and for
+        # trust-on-first-use units the sums ARE the evidence: an artifact the
+        # vendor replaced under the same version must restart the clock, not
+        # ride the old one to a merge. So the bump runs again below, and the
+        # branch is only healed, unchanged, if every value it writes is the
+        # same as the marker's fingerprint.
+        [ "$prev_class" = auto ] || heal_if_same=1
+        # A branch behind the base (merge_tree is set, auto or review) is kept
+        # only if that same run, made on the base as it is now, gives exactly
+        # the tree merging the branch gives. Rebuilding is the fallback, and
+        # reuses the run, so the bump is never downloaded twice.
       fi
-      # A review PR is still inside (or near) its first-seen cooldown, and for
-      # trust-on-first-use units the sums ARE the evidence: an artifact the
-      # vendor replaced under the same version must restart the clock, not
-      # ride the old one to a merge. So the bump runs again below, and the
-      # branch is only healed, unchanged, if every value it writes is the
-      # same as the marker's fingerprint.
-      [ "$prev_class" = auto ] || heal_if_same=1
-      # A branch behind the base (merge_tree is set, auto or review) is kept
-      # only if that same run, made on the base as it is now, gives exactly
-      # the tree merging the branch gives. Rebuilding is the fallback, and
-      # reuses the run, so the bump is never downloaded twice.
     else
       # Same version, but the branch is behind the base and would conflict
       # with it, so it could never merge as it is: rebuilt like an outdated
@@ -425,8 +435,9 @@ one_unit() {
     echo "request: it builds the images this bump touches (docs/adr/0008-self-updating.md)."
     echo
     echo "Please do not use *Update branch* here: the daily run keeps a branch that fell behind \`$base\` only when"
-    echo "a fresh bump on \`$base\` gives exactly the tree merging it would, and rebuilds it otherwise (a conflict, or"
-    echo "a pin that must now reach an image added since). It never force-pushes over a commit it did not make, so"
+    echo "no required check failed on it and a fresh bump on \`$base\` gives exactly the tree merging it would, and"
+    echo "rebuilds it otherwise (a red check, a conflict, or a pin that must now reach an image added since). It"
+    echo "never force-pushes over a commit it did not make, so"
     echo "that merge commit leaves this PR to you (docs/pipeline.md, *Automatic updates*, says how to hand it back)."
     echo
     [ -n "${RUN_URL:-}" ] && { echo "Run: $RUN_URL"; echo; }
@@ -517,10 +528,11 @@ dispatch() { # WORKFLOW...
 
 # Workflows among CHECK_WORKFLOWS with a required check that has no usable
 # check run on SHA, space-separated. A run in any state but cancelled counts as
-# present: a red one is a result for a human to read, and re-dispatching it
-# every week would only burn an hour of runners each time. A cancelled one has
-# no result and would hold the PR forever, so it counts as missing. Fails when
-# the check runs cannot be read, so an API error never reads as "all present".
+# present: a red one is a result, and re-dispatching it on the same head would
+# only burn an hour of runners each time (a red branch that is behind the base
+# is rebuilt instead, see ci_red). A cancelled one has no result and would hold
+# the PR forever, so it counts as missing. Fails when the check runs cannot be
+# read, so an API error never reads as "all present".
 ci_missing() { # SHA
   local sha="$1" pair c wf out rc missing=""
   for pair in "${CHECK_WORKFLOWS[@]}"; do
@@ -540,12 +552,56 @@ ci_missing() { # SHA
   printf '%s' "${missing# }"
 }
 
+# 0, printing its name, when a required check failed on SHA; 1 when none did,
+# or when the check runs cannot be read, so an API error never rebuilds a
+# branch (heal then reports it). The caller asks only for a branch behind the
+# base: a rebuild leaves it up to date, so this rebuilds at most once per move
+# of the base.
+# Unlike merge-bot-prs.sh, which judges each name by its latest run, ANY red
+# run counts: a green workflow_dispatch run does not satisfy the ruleset in
+# place of a red pull_request one. Those sit in different check suites, while a
+# re-run adds to its own suite, so only the newest run per suite is read, and a
+# failure that a re-run cleared is not red. filter=all, and every page, so that
+# GitHub's default (filter=latest) cannot hide one. As there, only GitHub
+# Actions' runs count. A cancelled run is not red here: it has no result, and
+# ci_missing dispatches it again. Nor is action_required: that is a run waiting
+# for a maintainer, and a rebuild would only make them approve a new one.
+# Any red run counts the other way round too: a red dispatched run rebuilds a
+# branch whose pull_request run is green, which costs one more approval. And
+# nothing caps the rebuilds of a bump that is red for its own reasons, beyond
+# one per daily run and only when the base moved; closing its PR stops them.
+ci_red() { # SHA
+  local sha="$1" pair c out rc red
+  for pair in "${CHECK_WORKFLOWS[@]}"; do
+    c=${pair%%|*}
+    rc=0
+    out=$(gh_read "checks-$unit" api --paginate \
+      "repos/$repo/commits/$sha/check-runs?check_name=$(jq -rn --arg c "$c" '$c | @uri')&filter=all&per_page=100") || rc=$?
+    [ "$rc" -ne 0 ] || red=$(jq -rs --arg c "$c" '
+        if length > 0 and all(.[]; .check_runs | type == "array") then . else error("no check_runs") end
+        | [.[].check_runs[] | select(.name == $c and .app.slug == "github-actions")]
+        | group_by(.check_suite.id) | map(max_by(.id))
+        | any(.[]; .conclusion | IN("failure", "timed_out", "startup_failure"))' \
+      <<<"$out" 2>/dev/null) || rc=1
+    if [ "$rc" -ne 0 ]; then
+      log "could not read the check runs on $sha (exit $rc), so whether it is red is unknown"
+      return 1
+    fi
+    if [ "$red" = true ]; then
+      printf '%s' "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # 0 when the branch's head commit may stay: it is up to date with the base,
 # or behind it but merging cleanly. Behind is not a reason to rebuild by
-# itself. The ruleset does not require branches to be up to date, and a new
-# head commit loses the maintainer's "Approve and run" for the bot's workflow
-# runs, which the base branch policy needs before the merge bot can merge;
-# rebuilding every behind branch every day meant no approval ever survived.
+# itself (behind AND red is, which the caller asks ci_red). The ruleset does
+# not require branches to be up to date, and a new head commit loses the
+# maintainer's "Approve and run" for the bot's workflow runs, which the base
+# branch policy needs before the merge bot can merge; rebuilding every behind
+# branch every day meant no approval ever survived.
 # But a clean merge is only a candidate: for a behind branch the caller keeps
 # it only if a fresh bump on the base makes the same tree (the way
 # image-lifecycle.sh's clean_merge_tree is used), so this sets merge_tree to

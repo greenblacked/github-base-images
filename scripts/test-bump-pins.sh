@@ -1734,6 +1734,18 @@ CHECKS_ALL='{"total_count":5,"check_runs":[{"name":"CI result","conclusion":"fai
   {"name":"Repository secret scan","conclusion":"success"},{"name":"CodeQL (workflows)","conclusion":"success"},
   {"name":"Dependency review","conclusion":"success"},{"name":"Workflow security audit","conclusion":"success"}]}'
 CHECKS_NONE='{"total_count":0,"check_runs":[]}'
+# checks "NAME|CONCLUSION|SUITE|ID"... -- check runs as GitHub returns them;
+# CONCLUSION "queued" or "in_progress" is a run with no conclusion yet.
+checks() {
+  printf '%s\n' "$@" | jq -Rn '[inputs | split("|") as [$n, $c, $s, $i]
+      | (["queued", "in_progress"] | index($c)) as $open
+      | {name: $n, id: ($i | tonumber), check_suite: {id: ($s | tonumber)}, app: {slug: "github-actions"},
+         status: (if $open then $c else "completed" end), conclusion: (if $open then null else $c end)}]
+    | {total_count: length, check_runs: .}'
+}
+CHECKS_GREEN=$(checks 'CI result|success|1|11' 'Repository secret scan|success|2|12' 'CodeQL (workflows)|success|2|13' \
+  'Dependency review|success|2|14' 'Workflow security audit|success|2|15')
+CHECKS_RED=$(jq '(.check_runs[] | select(.name == "CI result") | .conclusion) = "failure"' <<<"$CHECKS_GREEN")
 
 # scenario NAME -- fresh origin (main at the baseline pins), a clean clone to
 # run in, a stub directory, and an empty gh log.
@@ -1986,6 +1998,83 @@ cp "$fx/urls.save" "$fx/urls"
 expect_row npm status unchanged
 check "an up-to-date auto PR is healed without running the bump (the registry is unreachable)" [ "$(head_of pin-bump/npm)" = "$sha" ]
 
+echo "case 6c3: same version, behind main and a required check red -> rebuilt, once per move of main"
+# behind_checks NAME JSON -- an auto trivy PR, its branch behind main with a
+# clean merge and the tree a fresh bump gives, with JSON as its check runs.
+behind_checks() {
+  scenario "$1"
+  sha=$(seed_bump trivy 0.75.0)
+  advance_main
+  pr trivy 8 OPEN 0.75.0 auto
+  printf '%s' "$2" > "$stub/checks-trivy.json"
+  run_prs <<< 'trivy 0.75.0'
+}
+rebuilt() { # UNIT
+  [ "$(git -C "$origin" rev-parse "pin-bump/$1^")" = "$(main_sha)" ]
+}
+behind_checks r1 "$CHECKS_RED"
+check "exit 0" [ "$rc" -eq 0 ]
+expect_row trivy status ok
+check "an auto PR behind main with a red check is rebuilt onto main" rebuilt trivy
+check "  and the note says why" grep -qF "rebuilt because the branch was behind main and 'CI result' failed on ${sha:0:12}" "$res"
+check "  the PR was edited, and CI dispatched on the new head" \
+  bash -c "grep -q '^pr edit 8 ' '$log' && grep -qx 'workflow run build-and-push.yml --repo o/r --ref pin-bump/trivy' '$log'"
+new_sha=$(head_of pin-bump/trivy); : > "$log"
+run_prs <<< 'trivy 0.75.0'
+expect_row trivy status unchanged
+check "  still red but up to date: not rebuilt again" [ "$(head_of pin-bump/trivy)" = "$new_sha" ]
+check "  and nothing is written" not_logged '.'
+for c in timed_out startup_failure; do
+  behind_checks "r-$c" "$(checks "Dependency review|$c|1|11")"
+  check "a $c required check is red: rebuilt" rebuilt trivy
+done
+# A green dispatched run does not undo a red pull_request run of the same name,
+# even a newer one; the runs may also be on separate pages.
+behind_checks r2 "$(checks 'CI result|failure|1|11' 'CI result|success|2|22')"
+check "one red and one newer green run of a name: rebuilt" rebuilt trivy
+behind_checks r3 "$(checks 'CI result|success|2|22')$(checks 'CI result|failure|1|11')"
+check "a red run on a second page: rebuilt" rebuilt trivy
+# Not red: green, no result, a failure its own suite's re-run cleared, and
+# another app's run.
+behind_checks r4 "$CHECKS_GREEN"
+expect_row trivy status unchanged
+check "behind with green checks: kept" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+behind_checks r5 "$(checks 'CI result|in_progress|1|11' 'Dependency review|queued|2|12')"
+expect_row trivy status unchanged
+check "behind with pending checks: kept" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+behind_checks r6 "$(checks 'CI result|neutral|1|11' 'CI result|skipped|2|12' 'CI result|cancelled|3|13')"
+check "behind with neutral, skipped and cancelled runs: kept" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+behind_checks r6b "$(checks 'CI result|action_required|1|11')"
+check "behind with a run waiting for approval: kept" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+# The stub ignores the query, so the arguments that keep a red run from being
+# hidden are checked in the script itself.
+check "the red check reads every page and every run" \
+  bash -c "grep -A1 'api --paginate' '$here/pin-bump-prs.sh' | grep -q 'filter=all'"
+behind_checks r7 "$(checks 'CI result|failure|1|11' 'CI result|success|1|12')"
+check "behind with a failure that a re-run cleared: kept" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+behind_checks r8 "$(jq '.check_runs[].app.slug = "other-app"' <<<"$CHECKS_RED")"
+check "behind with another app's red run: kept" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+# Unreadable check runs: red or not is unknown, so nothing is rebuilt.
+scenario r9
+sha=$(seed_bump trivy 0.75.0)
+advance_main
+pr trivy 8 OPEN 0.75.0 auto
+printf '%s' "$CHECKS_RED" > "$stub/checks-trivy.json"; echo 1 > "$stub/checks-trivy.exit"
+run_prs <<< 'trivy 0.75.0'
+check "behind with unreadable check runs: exit 1" [ "$rc" -eq 1 ]
+expect_row trivy status error
+check "  not rebuilt" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+check "  nothing dispatched or edited" not_logged '.'
+# Up to date and red: a rebuild would change nothing.
+scenario r10
+sha=$(seed_bump trivy 0.75.0)
+pr trivy 8 OPEN 0.75.0 auto
+printf '%s' "$CHECKS_RED" > "$stub/checks-trivy.json"
+run_prs <<< 'trivy 0.75.0'
+expect_row trivy status unchanged
+check "an up-to-date PR with a red check is kept" [ "$(head_of pin-bump/trivy)" = "$sha" ]
+check "  and nothing is written" not_logged '.'
+
 echo "case 6d: same version, CI present (red) -> left as it is"
 scenario d
 seed trivy "$BOT" "$BOT" > /dev/null
@@ -2114,7 +2203,7 @@ scenario k6
 sha=$(seed_bump gcloud 589.0.0)
 advance_main
 pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
-printf '%s' "$CHECKS_ALL" > "$stub/checks-gcloud.json"
+printf '%s' "$CHECKS_GREEN" > "$stub/checks-gcloud.json"
 run_prs <<< 'gcloud 589.0.0'
 expect_row gcloud status unchanged
 check "a review PR behind main, merging cleanly, same values: the branch is not pushed" [ "$(head_of pin-bump/gcloud)" = "$sha" ]
@@ -2137,7 +2226,7 @@ seed_bump npm 13.0.0 > /dev/null
 fp_npm13=$seed_fp
 advance_main image
 pr npm 31 OPEN 13.0.0 review 2026-09-25 "$fp_npm13"
-printf '%s' "$CHECKS_ALL" > "$stub/checks-npm.json"
+printf '%s' "$CHECKS_GREEN" > "$stub/checks-npm.json"
 run_prs <<< 'npm 13.0.0 12.1.0'
 expect_row npm status ok
 expect_row npm class review
@@ -2151,11 +2240,32 @@ sha=$(seed_bump npm 13.0.0)
 fp_npm13=$seed_fp
 advance_main
 pr npm 31 OPEN 13.0.0 review 2026-09-25 "$fp_npm13"
-printf '%s' "$CHECKS_ALL" > "$stub/checks-npm.json"
+printf '%s' "$CHECKS_GREEN" > "$stub/checks-npm.json"
 run_prs <<< 'npm 13.0.0 12.1.0'
 expect_row npm status unchanged
 check "a review shared-pin PR behind main for an unrelated change keeps its head commit" [ "$(head_of pin-bump/npm)" = "$sha" ]
 check "  and is not edited" not_logged '^pr edit '
+# A review PR behind main with a red check is rebuilt, and the clock follows the
+# values as on any rebuild: kept when they are the same, restarted when not.
+scenario k10
+sha=$(seed_bump gcloud 589.0.0)
+advance_main
+pr gcloud 20 OPEN 589.0.0 review 2026-09-25 "$fp_gcloud"
+printf '%s' "$CHECKS_RED" > "$stub/checks-gcloud.json"
+run_prs <<< 'gcloud 589.0.0'
+expect_row gcloud status ok
+check "a review PR behind main with a red check is rebuilt onto main" rebuilt gcloud
+check "  and the note says why" grep -qF "rebuilt because the branch was behind main and 'CI result' failed" "$res"
+check "  with its first-seen date kept" \
+  bash -c "grep -qF 'class=review seen=2026-09-25 fp=$fp_gcloud -->' '$log.body'"
+scenario k11
+seed_bump gcloud 589.0.0 > /dev/null
+advance_main
+pr gcloud 20 OPEN 589.0.0 review 2026-09-25 ffffffffffffffff
+printf '%s' "$CHECKS_RED" > "$stub/checks-gcloud.json"
+run_prs <<< 'gcloud 589.0.0'
+check "  and restarted when the sums changed" \
+  bash -c "grep -qF 'class=review seen=2026-09-28 fp=$fp_gcloud -->' '$log.body'"
 # A PR from before the clock existed: rebuilt, so its marker gets a date.
 scenario k3
 seed gcloud "$BOT" "$BOT" > /dev/null

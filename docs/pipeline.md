@@ -461,7 +461,8 @@ lifecycle branches are not updated this way: their daily run leaves a branch tha
 `main` as it is while it still merges cleanly and to exactly the tree a rebuild would make (a
 pin-bump branch is compared with the bump run again on `main`, so a shared pin reaches an image
 the lifecycle added since; a lifecycle branch against a rebuild, since sibling lifecycle PRs
-rewrite the same count and docs lines), and rebuilds it from scratch otherwise.
+rewrite the same count and docs lines) and, for a pin-bump branch, no required check on it is
+red, and rebuilds it from scratch otherwise.
 
 **Stopping it.** Label a PR `hold` and it is never merged. To stop all merging, disable the
 *Merge bot* workflow under *Actions*. Every PR still runs its checks.
@@ -470,7 +471,8 @@ rewrite the same count and docs lines), and rebuilds it from scratch otherwise.
 place. One already at the target version is not rebuilt, but if its required checks never
 reported on its head commit, the workflows whose checks are missing are dispatched again. That
 holds for a branch that is merely behind `main` too, as long as `git merge-tree` says it merges
-cleanly and the merge gives exactly the tree a fresh run from `main` would. For a pin-bump branch
+cleanly and the merge gives exactly the tree a fresh run from `main` would (and, for a pin-bump
+branch, no required check on it is red, below). For a pin-bump branch
 that run is the bump itself, again, on `main` as it is now (a review unit already re-runs it; an
 auto unit runs it only on this behind-and-clean path, and a rebuild reuses it), since a pin kept
 in several images, bumped before the lifecycle added one, merges cleanly and leaves the new
@@ -482,8 +484,16 @@ pushed. The reason: the ruleset does not require branches to be up to date, and 
 commit would void the maintainer's *Approve and run* for the bot's workflow runs, which the base
 branch policy needs before the merge bot can merge, so a daily rebuild of every behind branch
 meant no approval ever survived to the merge. Only a branch that would conflict with `main`, or
-merge into a different tree than that run makes, is rebuilt, as of today. A check that ran red
-stays red; it is not re-dispatched. A PR closed unmerged is not reopened for the same version.
+merge into a different tree than that run makes, is rebuilt, as of today, plus one case for a
+pin-bump branch: it is behind `main` and a required check has failed on its head commit (`failure`,
+`timed_out` or `startup_failure`; any GitHub Actions run of that name, the newest per check suite,
+so a green dispatched run does not hide a red `pull_request` one, and a re-run that passed clears
+its failure). That result was judged against an older `main`, and re-running a `pull_request` run
+reuses the same old merge commit, so only a rebuild tests the bump against `main` as it is. It
+happens at most once per move of `main`; a `review` PR keeps its first-seen date if the values are
+unchanged; unreadable check runs are never a reason to rebuild. On an up-to-date branch a check
+that ran red stays red and is not re-dispatched. A PR closed unmerged is not reopened for the same
+version.
 The pin-bump run summary has one row per tool: old and new version, class, PR, and what was
 done; a failed dispatch or an unreadable check-run list is an error there, and the run goes red.
 
