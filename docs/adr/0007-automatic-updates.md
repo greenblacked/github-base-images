@@ -125,11 +125,13 @@ bump live sooner runs *Build and Push to GHCR* on `main` by hand.
   merges cleanly while leaving that image's copy behind, which the shared-pin check in `lint.sh`
   would refuse and `check-pins.sh`, which reads only the first matching image, could miss. Such a
   branch is rebuilt instead. The bump is run once for this, for an `auto` unit only on that
-  behind-and-clean path, and the rebuild reuses it. A
-  check that ran and failed is left red: it is a result for a human, and re-dispatching it
-  weekly would only burn runners. A PR a maintainer closed unmerged is not reopened for the
-  same version. A tool that fails, including a failed dispatch or an unreadable check-run
-  list, is reported and the run goes red, but only after every other tool was processed.
+  behind-and-clean path, and the rebuild reuses it. A branch behind `main` with a required check
+  failed on its head is also rebuilt: that result was judged against an older `main`, and a re-run
+  would reuse it. On an up-to-date branch a check that ran and failed is left red: it is a result
+  for a human, and re-dispatching it would only burn runners. A PR a maintainer closed unmerged
+  is not reopened for the same version. A tool that fails, including a failed dispatch or an
+  unreadable check-run list, is reported and the run goes red, but only after every other tool
+  was processed.
 - **A human commit makes the branch hands-off.** A branch with any commit whose author or
   committer is not `github-actions[bot]` is never force-pushed, re-dispatched or given
   auto-merge: someone is working on it, and auto-merge would merge their commit unreviewed.
