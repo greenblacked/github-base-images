@@ -40,11 +40,13 @@ Each bump is classified:
 
 As of this record, `auto` covers terraform, kubectl, trivy, syft, grype, cosign, gitleaks,
 golang-migrate, osv-scanner, hadolint, actionlint, Composer (from getcomposer.org's published
-`composer.phar.sha256sum`), npm, Playwright and the json gem. A major version of any of them is
-`review`. npm, Playwright and json are version pins installed by their package managers, not
-checksum pins: npm verifies the registry's sha512 integrity on install, while `gem install` does
-not check the sha256 rubygems.org publishes, so for json the bump confirms that digest exists and
-the trust is otherwise the registry's, exactly as it was for the hand-set pin.
+`composer.phar.sha256sum`), npm, Playwright and the json and debug gems. A major version of any
+of them is `review`. npm, Playwright, json and debug are version pins installed by their package
+managers, not checksum pins: npm verifies the registry's sha512 integrity on install, while
+`gem install` does not check the sha256 rubygems.org publishes, so for the two gems the bump
+confirms that digest exists and the trust is otherwise the registry's, exactly as it was for the
+hand-set pin. debug is followed on its 1.11 line only: 1.13 needs a newer irb than the Ruby images
+ship.
 
 **Checksums come only from the vendor.** `bump-pins.sh` reads each checksum from the vendor's own
 checksums file or registry record for that exact version, and never hashes a download to produce

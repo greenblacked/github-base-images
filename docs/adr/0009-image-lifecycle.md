@@ -102,7 +102,7 @@ docker directories, the README catalog rows (with base and tag) and count, and t
 `docs/images.md` bullets each equal the `images.json` images; every `ARG BASE_IMAGE` default equals
 its entry's `upstream`; the generated parts match `.github/lifecycle.json`. The pin tooling
 (`check-pins.sh`, `bump-pins.sh`) and the pin parity check now find which images carry a shared
-pin (npm, Playwright, Composer, the json gem) from the Dockerfiles of the `images.json` images, so
+pin (npm, Playwright, Composer, the json and debug gems) from the Dockerfiles of the `images.json` images, so
 adding or retiring an image never needs a change there.
 
 ### Merge bot trigger

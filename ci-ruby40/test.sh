@@ -84,6 +84,15 @@ check "json parses via extension"  'ruby -rjson -e "exit(JSON::Parser == JSON::E
 check "json >= 2.19.2 under Bundler" 'd=$(mktemp -d) && printf "source \"https://rubygems.org\"\n" > "$d/Gemfile" && BUNDLE_GEMFILE="$d/Gemfile" ruby -rbundler/setup -rjson -e "exit(Gem::Version.new(JSON::VERSION) >= Gem::Version.new(\"2.19.2\") ? 0 : 1)"'
 check "one json default gem"       '[ "$(ls "$(ruby -e "print Gem.default_specifications_dir")" | grep -c "^json-")" = 1 ]'
 
+# The base image's bundled debug is replaced in the Dockerfile (CVE-2026-162279
+# and CVE-2026-162280, fixed in 1.11.2). No older copy may be left anywhere --
+# gemspec, files, extension or cached .gem, all named debug-<version> -- and the
+# copy that is there must run, extension and dependencies included, on its own
+# and under Bundler.
+check "no debug older than 1.11.2" 'find / -xdev -name "debug-[0-9]*" | ruby -e "found = STDIN.readlines(chomp: true); old = found.select { |p| Gem::Version.new(File.basename(p)[/\Adebug-([0-9.]*[0-9])/, 1]) < Gem::Version.new(%q(1.11.2)) }; puts old; exit(!found.empty? && old.empty?)"'
+check "rdbg runs debug >= 1.11.2"  'f=$(mktemp) && echo "require %q(debug/version); exit(Gem::Version.new(DEBUGGER__::VERSION) >= Gem::Version.new(%q(1.11.2)) ? 0 : 1)" > "$f" && rdbg -n "$f"'
+check "and so under Bundler"       'd=$(mktemp -d) && printf "source \"https://rubygems.org\"\ngem \"debug\"\n" > "$d/Gemfile" && echo "require %q(debug/version); exit(Gem::Version.new(DEBUGGER__::VERSION) >= Gem::Version.new(%q(1.11.2)) ? 0 : 1)" > "$d/t.rb" && BUNDLE_GEMFILE="$d/Gemfile" bundle exec rdbg -n "$d/t.rb"'
+
 if [ "$failed" -ne 0 ]; then
   echo "FAIL: one or more checks failed for $IMAGE" >&2
   exit 1
