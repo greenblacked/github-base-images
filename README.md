@@ -84,7 +84,7 @@ and the OpenSSH client. Follow an image name for what it leaves out and why.
 |---|---|---|---|
 | [`ci-node26`](docs/images.md#nodejs) | Node.js 26, npm, Playwright's Chromium libraries | `node:26-trixie-slim` | `trixie-v1` |
 | [`ci-node24`](docs/images.md#nodejs) | Node.js 24, npm, Playwright's Chromium libraries | `node:24-trixie-slim` | `trixie-v1` |
-| [`ci-node22`](docs/images.md#nodejs) | Node.js 22, npm, Playwright's Chromium libraries | `node:22-trixie-slim` | `trixie-v1` |
+| [`ci-node22`](docs/images.md#nodejs) **(deprecated: retires after 2027-04-30)** | Node.js 22, npm, Playwright's Chromium libraries | `node:22-trixie-slim` | `trixie-v1` |
 | [`ci-python315`](docs/images.md#python) | Python 3.15, pip | `python:3.15-slim-trixie` | `trixie-v1` |
 | [`ci-python314`](docs/images.md#python) | Python 3.14, pip | `python:3.14-slim-trixie` | `trixie-v1` |
 | [`ci-python313`](docs/images.md#python) | Python 3.13, pip | `python:3.13-slim-trixie` | `trixie-v1` |
@@ -107,6 +107,9 @@ and the OpenSSH client. Follow an image name for what it leaves out and why.
 | [`ci-db`](docs/images.md#tool-images) | psql, mysql, redis-cli, golang-migrate | `debian:trixie-slim` | `trixie-v1` |
 
 <!-- lifecycle:notices:begin -->
+**Deprecated: `ci-node22`.** Node.js 22 reaches end of support on **2027-04-30**, and the image is
+retired after that date: it stops being rebuilt and re-scanned. Move to `ci-node26`. Details in
+[docs/images.md](docs/images.md#deprecated-ci-node22).
 <!-- lifecycle:notices:end -->
 
 A few things the table does not say:

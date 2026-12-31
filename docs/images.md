@@ -289,6 +289,20 @@ every other automated update ([Automatic updates](pipeline.md#automatic-updates)
 checks that ([Visibility and authentication](#visibility-and-authentication)).
 <!-- lifecycle:status:begin -->
 
+### Deprecated: `ci-node22`
+
+Node.js 22 reaches end of support upstream on **2027-04-30**. After that date it receives no
+security fixes upstream, so rebuilding this image daily would only keep producing fresh digests of
+an unpatched runtime.
+
+- **Move to `ci-node26`** (`ghcr.io/greenblacked/ci-node26:trixie-v1`).
+- **Retired automatically after 2027-04-30**, and no sooner than 30 days after this notice: the
+  image lifecycle workflow opens a pull request that removes it from the build, so it stops being
+  rebuilt and re-scanned. Until then it is built, scanned and published as normal.
+- Retiring an image does not delete its published package (see [Tags and
+  rebuilds](pipeline.md#tags-and-rebuilds)); deleting the GHCR package is a separate decision for
+  the repository owner.
+
 <a id="deprecated-ci-dotnet8-and-ci-dotnet9"></a>
 
 ### Retired: `ci-dotnet8` and `ci-dotnet9`
