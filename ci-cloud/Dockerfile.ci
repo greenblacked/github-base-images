@@ -13,7 +13,6 @@ LABEL org.opencontainers.image.licenses=MIT
 ENV DEBIAN_FRONTEND=noninteractive \
     CI=true \
     CLOUDSDK_CORE_DISABLE_PROMPTS=1 \
-    CLOUDSDK_PYTHON=/usr/bin/python3 \
     PATH=/opt/google-cloud-sdk/bin:$PATH
 
 # Companion to ci-tools, which carries the AWS CLI. The split is by cloud
@@ -21,16 +20,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # and a single image carrying all three CLIs would make every job pay for two
 # it does not use -- these SDKs are large.
 #
-# python3 is not optional here: the gcloud CLI is a Python application and the
-# plain linux tarball expects a system interpreter. The x86_64 tarball also
-# ships its own Python under platform/bundledpythonunix; CLOUDSDK_PYTHON points
-# gcloud at the system one, so that copy is never used and is deleted below.
-# Kept, it carried its own cryptography 46.0.7 (CVE-2026-69247, CVE-2026-69249,
-# GHSA-537c-gmf6-5ccf) into the image for the vulnerability gate to fail on,
-# for no benefit. The arm64 tarball has no bundled Python at all, so both
-# architectures now run gcloud the same way. gnupg is needed to check the
-# fingerprint of Microsoft's ASCII-armoured signing key and convert it into a
-# keyring.
+# gcloud, gsutil and bq run on the Python that Google ships inside the tarball
+# (platform/bundledpythonunix, in both the x86_64 and the arm64 one). The
+# 596.0.0 release notes say the CLI will use only that interpreter from
+# February 2027, regardless of CLOUDSDK_PYTHON, CLOUDSDK_BQ_PYTHON and
+# CLOUDSDK_GSUTIL_PYTHON, so none of them is set here and the bundle is kept.
+# Its libraries are updated only by a gcloud release. The python3 package below
+# is for the jobs that use this image (test.sh promises it), not for gcloud.
+# gnupg is needed to check the fingerprint of Microsoft's ASCII-armoured
+# signing key and convert it into a keyring.
 #
 # DL3008: apt pins would go stale and break the weekly rebuild, which is the
 # actual update mechanism here.
@@ -203,8 +201,7 @@ RUN case "${TARGETARCH}" in \
         --path-update=false \
         --command-completion=false \
     && rm -rf /opt/google-cloud-sdk/.install/.backup \
-    && rm -rf /opt/google-cloud-sdk/platform/gsutil/third_party/urllib3/dummyserver \
-    && rm -rf /opt/google-cloud-sdk/platform/bundledpythonunix
+    && rm -rf /opt/google-cloud-sdk/platform/gsutil/third_party/urllib3/dummyserver
 
 # kubectl is shared with ci-tools and pinned to the same version and checksums,
 # so a cluster deploy behaves identically whichever of the two images runs it.

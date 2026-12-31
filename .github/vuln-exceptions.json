@@ -4,7 +4,7 @@
     "id": "CVE-2025-47273",
     "package": "setuptools",
     "installed": "70.3.0",
-    "reason": "setuptools is vendored inside pip 26.3 (pip/_vendor) which azure-cli's bundled Python ships, and no released pip vendors a fixed setuptools: the latest, 26.3.1 (2026-12-10), still pins setuptools==70.3.0 in vendor.txt, as does pip main (checked 2026-12-31); the fix is in setuptools 78.1.1.",
+    "reason": "setuptools is vendored inside pip (pip/_vendor), which azure-cli's bundled Python (pip 26.3) and gcloud's bundled Python (pip 26.3.1) both ship, and no released pip vendors a fixed setuptools: the latest, 26.3.1 (2026-12-10), still pins setuptools==70.3.0 in vendor.txt, as does pip main (checked 2026-12-31); the fix is in setuptools 78.1.1.",
     "upstream": "https://github.com/pypa/pip/blob/main/src/pip/_vendor/vendor.txt",
     "expires": "2027-03-31",
     "purls": [
