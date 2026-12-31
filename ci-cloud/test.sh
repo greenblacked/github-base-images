@@ -35,11 +35,14 @@ check() {
 echo "Testing $IMAGE"
 
 # Every tool the image promises to ship. Each cloud CLI must actually execute,
-# not just exist -- a wrong-arch binary passes `test -x` and fails here, and
-# gcloud additionally fails if its Python interpreter is missing.
+# not just exist -- a wrong-arch binary passes `test -x` and fails here.
 check "gcloud is present"          'gcloud version'
-check "gcloud uses system python"  '[ ! -e /opt/google-cloud-sdk/platform/bundledpythonunix ] && gcloud info --format="value(basic.python_location)" | grep -qx /usr/bin/python3'
+# The launchers fall back to the system python3 if the bundled one is missing,
+# so `gcloud version` alone would not notice: assert the interpreter itself.
+check "no gcloud python override"  '[ -z "${CLOUDSDK_PYTHON:-}${CLOUDSDK_BQ_PYTHON:-}${CLOUDSDK_GSUTIL_PYTHON:-}" ]'
+check "gcloud uses bundled python" 'gcloud info --format="value(basic.python_location)" | grep -qx /opt/google-cloud-sdk/platform/bundledpythonunix/bin/python3'
 check "gsutil is present"          'gsutil version'
+check "bq is present"              'bq version'
 check "az is present"              'az version'
 check "kubectl is present"         'kubectl version --client'
 check "python3 is present"         'python3 --version'

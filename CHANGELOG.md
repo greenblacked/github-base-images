@@ -3,6 +3,23 @@
 Notable changes to the published images: what a consumer has to act on. Routine rebuilds and
 automated pin bumps are not listed; the commit history and each run's `digests.json` cover those.
 
+## 2026-12-31: `gcloud` in `ci-cloud` runs on its bundled Python
+
+`gcloud`, `gsutil` and `bq` in `ci-cloud` now run on the Python that Google ships inside the Google
+Cloud CLI (3.14, under `/opt/google-cloud-sdk/platform/bundledpythonunix`) instead of Debian's
+`/usr/bin/python3`, and the image no longer sets `CLOUDSDK_PYTHON`. Google's 596.0.0 release notes
+say the CLI will use only its own interpreter from February 2027. The image grows by roughly 90 to
+98 MB unpacked. `python3` is still installed for your own scripts.
+
+**Action needed** only if a job does one of these:
+
+- sets `CLOUDSDK_PYTHON`, `CLOUDSDK_BQ_PYTHON` or `CLOUDSDK_GSUTIL_PYTHON`: remove it. The current
+  version still honours it, but Google says it will be ignored from February 2027.
+- installed Python packages for gcloud (for example `numpy` for IAP tunnels) into the system
+  Python: gcloud no longer sees them. Install them into gcloud's interpreter instead, in the job,
+  with `"$(gcloud info --format='value(basic.python_location)')" -m pip install numpy`.
+  `CLOUDSDK_PYTHON_SITEPACKAGES` does not need to be set for that interpreter.
+
 ## 2026-12-31: `debug` is 1.11.2 in the Ruby images
 
 `ci-ruby34` and `ci-ruby40` replace the bundled `debug` gem (1.11.0 and 1.11.1, CVE-2026-162279
