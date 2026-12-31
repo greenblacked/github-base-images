@@ -18,5 +18,14 @@
     "successor": "ci-dotnet10",
     "notice": "deprecated-ci-dotnet8-and-ci-dotnet9",
     "retired": "2026-11-12"
+  },
+  {
+    "image": "ci-node22",
+    "state": "deprecated",
+    "runtime": "Node.js 22",
+    "eol": "2027-04-30",
+    "announced": "2026-12-31",
+    "successor": "ci-node26",
+    "notice": "deprecated-ci-node22"
   }
 ]
