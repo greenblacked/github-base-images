@@ -276,7 +276,8 @@ and `analyze` on different versions, two of the three fail by construction while
 as a third of a change.
 
 The tools installed as pinned release binaries — Terraform, kubectl, the AWS CLI, the Docker
-client, gcloud, Composer, Playwright, npm, the json gem in `ci-ruby40`, the five scanners in
+client, gcloud, Composer, Playwright, npm, the json gem in `ci-ruby40`, the debug gem in
+`ci-ruby34` and `ci-ruby40`, the five scanners in
 `ci-security` (and the second gitleaks in `security.yml`), the osv-scanner binary the pipeline
 itself runs (those two pinned in `.github/tool-pins.env`, which the workflows read), the
 BuildKit daemon and the SBOM generator image every buildx step runs (the same file, by digest), and

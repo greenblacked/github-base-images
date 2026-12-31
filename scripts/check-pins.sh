@@ -105,13 +105,15 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 # runtime's images lost, must not quietly drop a tool from the drift report --
 # except for a row written `*?/Dockerfile.ci`: a workaround pin that is meant
 # to go away with the image that needs it (the json gem replacement in
-# ci-ruby40), or once upstream ships the fix (the brace-expansion, undici and tar
-# copies the Node images swap into npm's own tree). That one is skipped once
-# no image carries it.
+# ci-ruby40), or once upstream ships the fix (the debug bundled gem the Ruby
+# images replace, the brace-expansion, undici and tar copies the Node images
+# swap into npm's own tree). That one is skipped once no image carries it.
 #
 # An npm argument written `<package>@<major>` resolves to the newest release on
 # that major rather than to the `latest` dist-tag: the copies swapped into
-# npm's tree have to stay on the major npm itself depends on.
+# npm's tree have to stay on the major npm itself depends on. A rubygems
+# argument written `<gem>@<major>.<minor>` likewise stays on that line: debug
+# 1.13 needs an irb newer than the Ruby images ship.
 #
 # gitleaks is the exception, listed twice: the copy security.yml runs over the
 # git history (pinned in .github/tool-pins.env) is a separate pin that nothing
@@ -146,6 +148,7 @@ npm-brace-expansion | *?/Dockerfile.ci            | NPM_BRACE_EXPANSION_VERSION 
 npm-undici | *?/Dockerfile.ci                     | NPM_UNDICI_VERSION | npm       | undici@6
 npm-tar    | *?/Dockerfile.ci                     | NPM_TAR_VERSION    | npm       | tar@7
 json       | *?/Dockerfile.ci                     | JSON_VERSION       | rubygems  | json
+debug      | *?/Dockerfile.ci                     | DEBUG_VERSION      | rubygems  | debug@1.11
 hadolint   | scripts/lint.sh                      | HADOLINT_VERSION   | github    | hadolint/hadolint
 actionlint | scripts/lint.sh                      | ACTIONLINT_VERSION | github    | rhysd/actionlint
 gitleaks-workflow | .github/tool-pins.env          | GITLEAKS_VERSION  | github    | gitleaks/gitleaks
@@ -266,9 +269,13 @@ resolve_npm() {
 # number and would otherwise count twice. Prereleases are excluded, as they
 # are by every other resolver here, which all read a "latest stable" channel.
 resolve_rubygems() {
-  fetch "https://rubygems.org/api/v1/versions/$1.json" \
+  local gem="$1" line='[0-9]+\.[0-9]+'
+  case "$gem" in
+    *@*) line=${gem##*@}; line=${line//./\\.}; gem=${gem%@*} ;;
+  esac
+  fetch "https://rubygems.org/api/v1/versions/$gem.json" \
     | jq -r '.[] | select(.prerelease == false and .platform == "ruby") | .number // empty' \
-    | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1
+    | grep -E "^${line}\.[0-9]+$" | sort -V | tail -1
 }
 
 # The newest stable release with at least one file not yanked: prereleases

@@ -319,6 +319,7 @@ gitleaks    | gitleaks,gitleaks-workflow | ci-security/Dockerfile.ci:GITLEAKS_VE
 migrate     | migrate             | ci-db/Dockerfile.ci:MIGRATE_VERSION | sums | github:golang-migrate/migrate:v{v} | https://github.com/golang-migrate/migrate/releases/tag/v{v}
 osv-scanner | osv-scanner         | .github/tool-pins.env:OSV_SCANNER_VERSION | sums | github:google/osv-scanner:v{v} | https://github.com/google/osv-scanner/releases/tag/v{v}
 json        | json                | */Dockerfile.ci:JSON_VERSION | rubygems:json | rubygems:json | https://rubygems.org/gems/json/versions/{v}
+debug       | debug               | */Dockerfile.ci:DEBUG_VERSION | rubygems:debug | rubygems:debug | https://rubygems.org/gems/debug/versions/{v}
 buildkit    | buildkit            | .github/tool-pins.env:BUILDKIT_VERSION | oci | dockerhub:moby/buildkit:v{v} | https://github.com/moby/buildkit/releases/tag/v{v}
 sbom-scanner | sbom-scanner        | .github/tool-pins.env:SBOM_SCANNER_VERSION | oci | dockerhub:docker/buildkit-syft-scanner:{v} | https://hub.docker.com/r/docker/buildkit-syft-scanner/tags
 hadolint    | hadolint            | scripts/lint.sh:HADOLINT_VERSION | sums | github:hadolint/hadolint:v{v} | https://github.com/hadolint/hadolint/releases/tag/v{v}

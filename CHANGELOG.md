@@ -3,6 +3,16 @@
 Notable changes to the published images: what a consumer has to act on. Routine rebuilds and
 automated pin bumps are not listed; the commit history and each run's `digests.json` cover those.
 
+## 2026-12-31: `debug` is 1.11.2 in the Ruby images
+
+`ci-ruby34` and `ci-ruby40` replace the bundled `debug` gem (1.11.0 and 1.11.1, CVE-2026-162279
+and CVE-2026-162280) with 1.11.2.
+
+**Action needed** only if a project's `Gemfile.lock` locks `debug` 1.11.0 or 1.11.1: run
+`bundle update --conservative --patch debug` (without `--patch` it may move to 1.13, which also
+needs a newer `irb`). Left as it is, `bundle install` no longer finds that version in the image and
+installs the vulnerable one from rubygems.org, which needs a compiler for its C extension.
+
 ## 2026-12-21: Release tools are owned by root
 
 In `ci-security` (trivy, syft, grype, gitleaks), `ci-db` (migrate) and `ci-cloud` (the Google Cloud

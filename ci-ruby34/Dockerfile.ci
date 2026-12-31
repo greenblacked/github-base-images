@@ -41,6 +41,32 @@ RUN apt-get update \
 # their own workflow -- same philosophy as browsers not being baked into
 # ci-node22: project-specific build tooling stays with the project.
 
+# Replace the debug bundled gem when the base image's copy is older than
+# DEBUG_VERSION. The official images ship a 1.11 release with CVE-2026-162279
+# and CVE-2026-162280 (both CRITICAL, fixed in 1.11.2), which the vulnerability
+# gate blocks (docs/adr/0006). A bundled gem is an ordinary installed gem, not
+# a default one, so RubyGems can replace it where it is: in Ruby's own gem
+# directory, not GEM_HOME. The cached .gem is removed too, since uninstalling
+# does not do that.
+#
+# Stays on the 1.11 line: debug 1.13 needs a newer irb than these images ship.
+# irb and reline are already there, so dependencies are not resolved; test.sh
+# runs the debugger to prove they satisfy it. debug has a C extension, so a
+# compiler is installed for this layer and purged in it. Once the base image
+# ships debug >= DEBUG_VERSION this step does nothing, and can be dropped.
+ARG DEBUG_VERSION=1.11.2
+# hadolint ignore=DL3008
+RUN if ruby -e 'exit Gem::Specification.find_all_by_name("debug").any? { |s| s.version < Gem::Version.new(ENV.fetch("DEBUG_VERSION")) }'; then \
+      apt-get update \
+      && apt-get install --yes --no-install-recommends gcc libc6-dev make \
+      && gemdir="$(ruby -e 'print Gem.default_dir')" \
+      && gem uninstall debug --all --executables --ignore-dependencies --install-dir "$gemdir" \
+      && rm -f "$gemdir"/cache/debug-*.gem \
+      && gem install --no-document --ignore-dependencies --install-dir "$gemdir" debug --version "${DEBUG_VERSION}" \
+      && apt-get purge --yes --auto-remove gcc libc6-dev make \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 WORKDIR /workspace
 
 RUN ruby --version \

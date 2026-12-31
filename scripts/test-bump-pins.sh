@@ -294,6 +294,7 @@ carriers() {
   return 0
 }
 NODE_FILES=$(carriers NPM_VERSION); PHP_FILES=$(carriers COMPOSER_VERSION); JSON_FILES=$(carriers JSON_VERSION)
+DEBUG_FILES=$(carriers DEBUG_VERSION)
 UNDICI_FILES=$(carriers NPM_UNDICI_VERSION)
 if [ -z "$NODE_FILES" ] || [ -z "$PHP_FILES" ]; then
   echo "no image pins npm or Composer; these tests need one of each" >&2; exit 1
@@ -301,7 +302,7 @@ fi
 # shellcheck disable=SC2206  # one path per word
 files=(
   ci-tools/Dockerfile.ci ci-cloud/Dockerfile.ci ci-security/Dockerfile.ci ci-db/Dockerfile.ci
-  $NODE_FILES $PHP_FILES $JSON_FILES .github/tool-pins.env
+  $NODE_FILES $PHP_FILES $JSON_FILES $DEBUG_FILES .github/tool-pins.env
   scripts/lint.sh .github/images.json ci-cloud/az-overrides.txt .github/zizmor-requirements.txt
   scripts/keys/aws-cli.asc scripts/keys/hashicorp.asc scripts/keys/docker.asc scripts/keys/composer.asc
 )
@@ -657,6 +658,27 @@ check_docker '29.9.1' "$work/cp-rev.txt"
 check "a bare upstream version is no Debian version string: exit 1" [ "$rc" -eq 1 ]
 check "the coreutils sort -V here orders unit versions as dpkg does" \
   [ "$(printf '%s\n' 29.10.0-1 29.9.0-10 29.9.0-2 29.9.1-1 29.9.0-1 | sort -V | paste -sd' ' -)" = "29.9.0-1 29.9.0-2 29.9.0-10 29.9.1-1 29.10.0-1" ]
+
+echo "case 5c3: check-pins -- the debug gem stays on its minor line"
+# Offline: 1.13 needs a newer irb than the Ruby images ship, so it is not drift.
+mkdir -p "$work/gem-bin"
+cat > "$work/gem-bin/curl" <<'EOF2'
+#!/usr/bin/env bash
+for url in "$@"; do :; done
+[ "$url" = https://rubygems.org/api/v1/versions/debug.json ] || exit 22
+printf '[%s,%s,%s]' '{"number":"1.13.3","platform":"ruby","prerelease":false}' \
+  '{"number":"1.11.9","platform":"ruby","prerelease":false}' '{"number":"1.11.10","platform":"ruby","prerelease":false}'
+EOF2
+chmod +x "$work/gem-bin/curl"
+t=$(new_tree fivec3)
+cp -p "$here/check-pins.sh" "$t/scripts/check-pins.sh"
+if [ -n "$DEBUG_FILES" ]; then
+  for f in $DEBUG_FILES; do force "$t/$f" DEBUG_VERSION 1.11.2; done
+  rc=0; PATH="$work/gem-bin:$PATH" "$t/scripts/check-pins.sh" --only debug --format json > "$work/c5c3.json" 2>/dev/null || rc=$?
+  check "latest is the newest 1.11, not 1.13" [ "$rc:$(jq -r '.tools[0].latest' "$work/c5c3.json")" = "3:1.11.10" ]
+else
+  ok "no image replaces the debug gem any more; skipped"
+fi
 
 echo "case 5d: npm's swapped-in undici moves in every Node image"
 if [ -n "$UNDICI_FILES" ]; then
