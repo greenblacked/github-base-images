@@ -739,6 +739,19 @@ else
   cat "$CACHE/test-check-fs-delta.log"; fail=1
 fi
 
+# --- 22b. scripts/imagetools-create.sh, the bounded retry around `imagetools
+# --- create`, tested offline with a fake docker. The two steps that call it
+# --- run only on main, so no pull request executes them: the suite takes their
+# --- run: blocks out of the workflows and runs them, and checks that a
+# --- persistent failure still fails the step, that the mirror comparison stays
+# --- strict, and that the script rebuilds everything when it changes.
+note "imagetools-create offline tests"
+if ./scripts/test-imagetools-create.sh > "$CACHE/test-imagetools-create.log" 2>&1; then
+  tail -1 "$CACHE/test-imagetools-create.log"
+else
+  cat "$CACHE/test-imagetools-create.log"; fail=1
+fi
+
 # --- 23. zizmor, reported -- the same posture as CI, where
 # --- its findings surface through code scanning rather than a red job. The
 # --- exception is the offline half of the supply-chain gate (unpinned-uses and

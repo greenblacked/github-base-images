@@ -1585,8 +1585,9 @@ jobs:
       attestations: write
 
     steps:
-      # For scripts/verify-ref.sh and scripts/check-published.sh, which the
-      # post-sign verification runs, and scripts/check-public.sh.
+      # For scripts/imagetools-create.sh, scripts/verify-ref.sh and
+      # scripts/check-published.sh, which the post-sign verification runs, and
+      # scripts/check-public.sh.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1646,7 +1647,11 @@ jobs:
             exit 1
           fi
 
-          docker buildx imagetools create \
+          # Retried (scripts/imagetools-create.sh): GHCR can refuse a manifest
+          # right after accepting its blobs, and the sources are digests, so a
+          # repeat writes the same index. By absolute path: this step runs in
+          # /tmp/digests.
+          "$GITHUB_WORKSPACE/scripts/imagetools-create.sh" \
             --tag "$REPO:$VERSION" \
             --tag "$REPO:latest" \
             --tag "$REPO:$SHA_TAG" \
