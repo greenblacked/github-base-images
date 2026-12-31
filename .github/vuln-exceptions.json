@@ -28,62 +28,13 @@
   {
     "image": "ci-cloud",
     "id": "CVE-2026-97044",
-    "package": "stdlib, golang.org/x/net",
-    "installed": "stdlib v1.27.4 (gcloud-crc32c); golang.org/x/net v0.63.0 (kubectl)",
-    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); only a release built with Go 1.26.12 or 1.27.5 (or later) can carry the fix, and none is published for gcloud-crc32c yet; kubectl 1.38.0, the latest release (checked 2026-12-25: dl.k8s.io/release/stable.txt), carries golang.org/x/net v0.63.0, still below the fixed 0.64.0, and only a kubectl release with 0.64.0 (or later) can carry the fix.",
-    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
+    "package": "golang.org/x/net",
+    "installed": "v0.63.0 (kubectl)",
+    "reason": "Compiled into kubectl 1.38.0, the latest release (checked 2026-12-31: dl.k8s.io/release/stable.txt), which carries golang.org/x/net v0.63.0, still below the fixed 0.64.0; only a kubectl release with 0.64.0 (or later) can carry the fix.",
+    "upstream": "https://github.com/kubernetes/kubernetes/releases",
     "expires": "2027-03-21",
     "paths": [
-      "opt/google-cloud-sdk/bin/gcloud-crc32c",
       "usr/local/bin/kubectl"
-    ]
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-97048",
-    "package": "stdlib",
-    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
-    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.26.12 or 1.27.5 (or later) is published yet.",
-    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
-    "expires": "2027-03-21",
-    "paths": [
-      "opt/google-cloud-sdk/bin/gcloud-crc32c"
-    ]
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-97049",
-    "package": "stdlib",
-    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
-    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.26.12 or 1.27.5 (or later) is published yet.",
-    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
-    "expires": "2027-03-21",
-    "paths": [
-      "opt/google-cloud-sdk/bin/gcloud-crc32c"
-    ]
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-97050",
-    "package": "stdlib",
-    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
-    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.27.5 (or later) is published yet.",
-    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
-    "expires": "2027-03-21",
-    "paths": [
-      "opt/google-cloud-sdk/bin/gcloud-crc32c"
-    ]
-  },
-  {
-    "image": "ci-cloud",
-    "id": "CVE-2026-97053",
-    "package": "stdlib",
-    "installed": "stdlib v1.27.4 (gcloud-crc32c)",
-    "reason": "Compiled into gcloud-crc32c in the Google Cloud CLI 596.0.1, the newest tarball (checked 2026-12-21: `go version -m` on bin/gcloud-crc32c reports go1.27.4); Google rebuilds it with each SDK release and none built with Go 1.26.12 or 1.27.5 (or later) is published yet.",
-    "upstream": "https://cloud.google.com/sdk/docs/release-notes",
-    "expires": "2027-03-21",
-    "paths": [
-      "opt/google-cloud-sdk/bin/gcloud-crc32c"
     ]
   },
   {
