@@ -39,6 +39,9 @@ echo "Testing $IMAGE"
 check "python is present"          'python --version'
 check "python is 3.13"             '[ "$(python -c "import sys; print(\"%d.%d\" % sys.version_info[:2])")" = 3.13 ]'
 check "pip is present"             'pip --version'
+# The base image's pip vendors a vulnerable msgpack until it ships pip 26.3
+# (see the Dockerfile).
+check "pip vendors msgpack 1.2.3+" 'python -c "from pip._vendor import msgpack; raise SystemExit(msgpack.version < (1, 2, 3))"'
 check "bash is present"            'bash --version'
 check "git is present"             'git --version'
 check "curl is present"            'curl --version'

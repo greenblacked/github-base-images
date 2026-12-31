@@ -1,0 +1,11 @@
+# The pip that replaces the base image's copy, installed by
+# ci-python313/Dockerfile.ci with
+#   pip install --require-hashes --no-deps --only-binary :all: -r pip-override.txt
+# only when the base image's pip is older. Why is explained above that RUN.
+#
+# An exact version, and the sha256 of its wheel as PyPI's JSON API lists it:
+# pip refuses anything else. Not edited by hand. scripts/check-pins.sh tracks
+# it (py313-pip), and scripts/bump-pins.sh rewrites the version and its hash
+# together, at least seven days after the release, on a pin-bump PR.
+pip==26.3.1 \
+    --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb

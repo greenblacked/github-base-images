@@ -932,7 +932,8 @@ registries' digests (below).
 
 The
 Python packages installed outside an image's base — the Azure CLI's swapped-in libraries
-(`ci-cloud/az-overrides.txt`) and zizmor (`.github/zizmor-requirements.txt`) — are exact versions
+(`ci-cloud/az-overrides.txt`), the pip `ci-python313` installs over its base image's
+(`ci-python313/pip-override.txt`) and zizmor (`.github/zizmor-requirements.txt`) — are exact versions
 installed with `pip --require-hashes`, every hash from PyPI. The two third-party apt
 repositories are each trusted only through a key whose fingerprint the build checks, and the
 image's smoke test checks again: Microsoft's for the Azure CLI

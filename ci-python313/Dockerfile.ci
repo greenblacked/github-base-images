@@ -42,6 +42,28 @@ RUN apt-get update \
 # in their own workflow -- same philosophy as browsers not being baked into
 # ci-node22: project-specific build tooling stays with the project.
 
+# Replace the base image's pip when it is older than the pin in
+# pip-override.txt. python:3.13 still ships pip 26.2.2, which vendors msgpack
+# 1.1.2 (GHSA-6v7p-g79w-8964 and CVE-2026-114613) and urllib3 2.7.0
+# (CVE-2026-97687 and CVE-2026-97689); pip 26.3 vendors fixed copies of both.
+# Never a downgrade: once the base image ships that pip or a newer one, this
+# step does nothing and can be dropped, with pip-override.txt and the py313-pip
+# rows in scripts/check-pins.sh and scripts/bump-pins.sh (and its test).
+#
+# Only the installed pip changes. The wheel inside ensurepip, which
+# `python -m venv` seeds a virtualenv from, is still the base image's.
+COPY pip-override.txt /tmp/pip-override.txt
+RUN want="$(sed -n 's/^pip==\([0-9.]*\).*/\1/p' /tmp/pip-override.txt)" \
+    && test -n "${want}" \
+    && have="$(python -c 'import pip; print(pip.__version__)')" \
+    && if dpkg --compare-versions "${have}" lt "${want}"; then \
+        python -m pip install --no-cache-dir --disable-pip-version-check \
+            --root-user-action=ignore --upgrade \
+            --require-hashes --no-deps --only-binary :all: -r /tmp/pip-override.txt \
+        && python -m pip check; \
+    fi \
+    && rm /tmp/pip-override.txt
+
 WORKDIR /workspace
 
 RUN python --version \

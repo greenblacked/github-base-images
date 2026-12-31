@@ -126,7 +126,8 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 #
 # A `.txt` file is a pip requirements file, and its key the project name as
 # written there (`cryptography==50.0.2`): the libraries ci-cloud swaps into
-# the Azure CLI's bundled Python, and the zizmor security.yml installs. All
+# the Azure CLI's bundled Python, the pip ci-python313 puts over its base
+# image's, and the zizmor security.yml installs. All
 # are hash-pinned, and scripts/bump-pins.sh rewrites the hashes from PyPI.
 readonly PINS='
 terraform  | ci-tools/Dockerfile.ci               | TERRAFORM_VERSION  | hashicorp | terraform
@@ -160,6 +161,7 @@ az-pyopenssl | ci-cloud/az-overrides.txt          | pyopenssl          | pypi   
 az-urllib3 | ci-cloud/az-overrides.txt            | urllib3            | pypi      | urllib3
 az-oauthlib | ci-cloud/az-overrides.txt           | oauthlib           | pypi      | oauthlib
 az-semver  | ci-cloud/az-overrides.txt            | semver             | pypi      | semver
+py313-pip  | ci-python313/pip-override.txt        | pip                | pypi      | pip
 zizmor     | .github/zizmor-requirements.txt      | zizmor             | pypi      | zizmor
 '
 

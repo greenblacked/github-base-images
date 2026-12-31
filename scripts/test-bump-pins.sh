@@ -304,6 +304,7 @@ files=(
   ci-tools/Dockerfile.ci ci-cloud/Dockerfile.ci ci-security/Dockerfile.ci ci-db/Dockerfile.ci
   $NODE_FILES $PHP_FILES $JSON_FILES $DEBUG_FILES .github/tool-pins.env
   scripts/lint.sh .github/images.json ci-cloud/az-overrides.txt .github/zizmor-requirements.txt
+  ci-python313/pip-override.txt
   scripts/keys/aws-cli.asc scripts/keys/hashicorp.asc scripts/keys/docker.asc scripts/keys/composer.asc
 )
 force() { # FILE KEY VALUE -- set a baseline, whichever spelling the pin uses
@@ -336,6 +337,8 @@ new_tree() {
   # A requirements pin: `name==version`, the hash lines after it untouched.
   sed -E 's/^urllib3==[^ ]+/urllib3==2.8.0/; s/^cryptography==[^ ]+/cryptography==50.0.2/' \
     "$t/ci-cloud/az-overrides.txt" > "$t/x" && cat "$t/x" > "$t/ci-cloud/az-overrides.txt" && rm "$t/x"
+  sed -E 's/^pip==[^ ]+/pip==26.3.1/' "$t/ci-python313/pip-override.txt" > "$t/x" \
+    && cat "$t/x" > "$t/ci-python313/pip-override.txt" && rm "$t/x"
   printf '%s' "$t"
 }
 pin() { # FILE KEY
@@ -768,6 +771,14 @@ serve "https://pypi.org/pypi/cryptography/50.0.4/json" pypi-crypto4.json
 rc=0; "$bump" --root "$t" --unit az-cryptography --to 50.0.4 --quiet --format json > "$work/r5n.json" 2>/dev/null || rc=$?
 check "a yanked wheel: exit 1, error" [ "$rc:$(field "$work/r5n.json" az-cryptography status)" = "1:error" ]
 check "  cryptography untouched" [ "$(grep -A12 '^cryptography==' "$t/ci-cloud/az-overrides.txt")" = "$(grep -A12 '^cryptography==' "$work/fivef.snap/ci-cloud/az-overrides.txt")" ]
+# The pip ci-python313 installs over its base image's.
+pypi_file pip-26.3.2-py3-none-any.whl pip2632-whl "$OLD" | jq -s '{urls: .}' > "$fx/pypi-pip.json"
+serve "https://pypi.org/pypi/pip/26.3.2/json" pypi-pip.json
+rc=0; "$bump" --root "$t" --unit py313-pip --to 26.3.2 --quiet --format json > "$work/r5o.json" 2>/dev/null || rc=$?
+check "ci-python313's pip: exit 0, auto" [ "$rc:$(field "$work/r5o.json" py313-pip status):$(field "$work/r5o.json" py313-pip class)" = "0:bumped:auto" ]
+check "  version and hash written together" \
+  bash -c "grep -A1 '^pip==' '$t/ci-python313/pip-override.txt' | tr -d ' \\\\' | paste -sd' ' - | grep -qx 'pip==26.3.2 --hash=sha256:$(fake pip2632-whl)'"
+check "  and the result still passes --check" "$bump" --root "$t" --check --quiet
 
 echo "case 5f2: the BuildKit and SBOM-generator images are pinned by the index digest Docker Hub serves"
 t=$(new_tree fivef2); cp -a "$t" "$work/fivef2.snap"
