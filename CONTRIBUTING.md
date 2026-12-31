@@ -279,12 +279,14 @@ are the check on the version, and `hold` stops one.
 
 Python packages are hash-pinned the same way, with the hashes from PyPI: the libraries `ci-cloud`
 swaps into the Azure CLI's bundled Python, in
-[`ci-cloud/az-overrides.txt`](ci-cloud/az-overrides.txt), and zizmor, in
+[`ci-cloud/az-overrides.txt`](ci-cloud/az-overrides.txt), the pip `ci-python313` installs over its
+base image's, in [`ci-python313/pip-override.txt`](ci-python313/pip-override.txt), and zizmor, in
 [`.github/zizmor-requirements.txt`](.github/zizmor-requirements.txt). Each requirement is an exact
 version with the sha256 of every linux x86_64 and aarch64 wheel PyPI lists for it, installed with
 `pip --require-hashes --only-binary :all:`. Do not edit them by hand:
 `./scripts/bump-pins.sh --unit az-cryptography --to <VERSION>` (or `az-pyjwt`, `az-pyopenssl`,
-`az-urllib3`, `az-oauthlib`, `az-semver`, `zizmor`) rewrites the version and its hashes together.
+`az-urllib3`, `az-oauthlib`, `az-semver`, `py313-pip`, `zizmor`) rewrites the version and its hashes
+together.
 
 ## Commit and PR conventions
 

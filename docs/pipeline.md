@@ -341,7 +341,8 @@ lint) refuses a pin under `.github/workflows/`. Which images carry a
 pin is read from the Dockerfiles of the images in `images.json`, so an image the lifecycle adds or
 retires needs no change to the pin tooling. Wherever the vendor publishes one, every checksum is
 read from the vendor's own checksums file or registry record for that version (for the Python
-libraries in `ci-cloud/az-overrides.txt` and the zizmor in `.github/zizmor-requirements.txt`,
+libraries in `ci-cloud/az-overrides.txt`, the pip in `ci-python313/pip-override.txt` and the zizmor
+in `.github/zizmor-requirements.txt`,
 PyPI's sha256 for every linux wheel, installed with `pip --require-hashes`). Where the vendor signs
 that checksums file — terraform (HashiCorp's GPG key), trivy, syft, grype and cosign (Sigstore
 bundles, verified with cosign against each vendor's pinned release identity) — the signature is
