@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Shared container images for running CI in GitHub Actions container jobs, published to
-`ghcr.io/greenblacked`. There are 23: language runtimes (Node.js, Python, Go, Rust, Ruby, Java,
+`ghcr.io/greenblacked`. There are 24: language runtimes (Node.js, Python, Go, Rust, Ruby, Java,
 PHP, .NET) and four tool images (infra, cloud, security scanners, database clients). Every image is
 built for `linux/amd64` and `linux/arm64` on native runners, rebuilt daily to pick up distribution
 security updates, blocked from publishing if a build adds a fixable HIGH/CRITICAL vulnerability or
@@ -91,6 +91,7 @@ and the OpenSSH client. Follow an image name for what it leaves out and why.
 | [`ci-python312`](docs/images.md#python) | Python 3.12, pip | `python:3.12-slim-trixie` | `trixie-v1` |
 | [`ci-go`](docs/images.md#go-and-rust) | current stable Go, C toolchain | `golang:1-trixie` | `trixie-v1` |
 | [`ci-rust`](docs/images.md#go-and-rust) | current stable Rust, rustfmt, clippy, C toolchain | `rust:1-trixie` | `trixie-v1` |
+| [`ci-ruby41`](docs/images.md#ruby) | Ruby 4.1, RubyGems, Bundler | `ruby:4.1-slim-trixie` | `trixie-v1` |
 | [`ci-ruby40`](docs/images.md#ruby) | Ruby 4.0, RubyGems, Bundler | `ruby:4.0-slim-trixie` | `trixie-v1` |
 | [`ci-ruby34`](docs/images.md#ruby) | Ruby 3.4, RubyGems, Bundler | `ruby:3.4-slim-trixie` | `trixie-v1` |
 | [`ci-java25`](docs/images.md#java) | Temurin JDK 25 | `eclipse-temurin:25-jdk-resolute` | `resolute-v1` |
