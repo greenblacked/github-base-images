@@ -462,7 +462,10 @@ not a rebuild of it, and that is checked rather than assumed:
   ([scripts/test-verify-published-layers.sh](../scripts/test-verify-published-layers.sh) fails when
   the two steps differ). A second failure fails the job. The SBOM and provenance are generated
   again, so the retry's index digest is its own; the check below and *Export digest* take the digest
-  of the push that succeeded.
+  of the push that succeeded. The merge job's `imagetools create` (and the mirror job's) has its
+  own bounded retry for the same refusal, [scripts/imagetools-create.sh](../scripts/imagetools-create.sh):
+  three attempts, from digest sources only, around the create alone — the resolve, signing and
+  verification steps after it are unchanged.
 - **Checked.** [scripts/verify-published-layers.sh](../scripts/verify-published-layers.sh) runs
   between the push and *Export digest*. It reads the pushed index, takes its one image manifest
   (ignoring the attestation manifest), and compares that image's config with the tested

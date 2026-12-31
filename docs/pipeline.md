@@ -27,8 +27,8 @@ per-image pipeline in [build-image.yml](../.github/workflows/build-image.yml) on
 base (on `main`), build and smoke-test each architecture on a native runner, scan and gate, push
 each architecture (a failed push is retried once after 30 seconds, with a warning) and check that
 what was pushed is layer for layer the image that was tested, merge the per-arch digests into one
-multi-arch index, sign and attest it, and verify the result. Adding an image is covered in
-[CONTRIBUTING.md](../CONTRIBUTING.md#adding-another-image).
+multi-arch index (tried up to three times), sign and attest it, and verify the result. Adding an
+image is covered in [CONTRIBUTING.md](../CONTRIBUTING.md#adding-another-image).
 
 ## Mirrored upstream base
 
@@ -64,6 +64,13 @@ records one `{upstream, tag, digest}` object per distinct base — into the run 
 machine-readable **`bases` artifact** (`bases.json`), the mirror-boundary counterpart to
 [`digests.json`](#digests-and-digestsjson) — so "were we affected by an upstream compromise during
 window X" is answerable later without a rebuild.
+
+**The copy is retried, the check is not.** GHCR can accept the blobs and then refuse the manifest
+that names them (`unknown: blob unknown to registry`), so
+[scripts/imagetools-create.sh](../scripts/imagetools-create.sh) runs `imagetools create` up to
+three times, waiting 10 and then 30 seconds, with a warning per failed attempt. The source is a
+digest, so a repeat writes the same bytes. A third failure fails the job, and so does a mirror that
+resolves to anything else. The merge job creates the multi-arch index through the same script.
 
 **And the build is `FROM` that digest.** The `mirror` job also outputs, per mirror tag, the
 reference it verified — `ghcr.io/greenblacked/mirror-node@sha256:…` — and `build-and-push.yml`
@@ -143,7 +150,7 @@ job, is in [Required checks](security.md#required-checks).
 A push or pull request builds **only the images whose directories changed** (a pull request that
 changes none, and no pipeline file, builds nothing) — a one-line fix to `ci-ruby34` does not
 rebuild every other image or move `latest` on them. Changing the pipeline itself (either
-workflow file, `images.json`, the ten scripts `build-image.yml` runs, or the secret gate's two config files) rebuilds everything; a
+workflow file, `images.json`, the eleven scripts `build-image.yml` runs, or the secret gate's two config files) rebuilds everything; a
 change to `.github/vuln-exceptions.json` rebuilds the images whose entries changed. A
 `workflow_dispatch` on a branch other than `main` is planned the same way as a pull request,
 against where the branch left `main`. That is how the automated update PRs get their checks
