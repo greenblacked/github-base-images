@@ -247,8 +247,8 @@ jobs:
       # tests and the gates below have passed. Non-publishing runs build from
       # upstream so they never depend on (or mutate) the mirror. Every input
       # here -- context, Dockerfile, platform, build args -- is repeated
-      # verbatim by the Push step below, which is what lets the push
-      # re-export these exact layers (see there).
+      # verbatim by the Push step below and its retry, which is what lets the
+      # push re-export these exact layers (see there).
       - name: Build ${{ inputs.image }} (${{ matrix.arch }})
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -1277,9 +1277,19 @@ jobs:
       # fails the job on any difference -- a cache miss included -- before
       # its digest is exported. Fail-closed by construction: the build that
       # can differ is the one that is not published.
+      #
+      # GHCR can accept every blob and then refuse the manifest that names them
+      # ("unknown: blob unknown to registry"), which BuildKit does not retry. So
+      # a failed push is tried once more, after a pause, by the two steps below:
+      # this one has continue-on-error, the retry does not, and its `uses:` and
+      # `with:` are a copy of these (scripts/test-verify-published-layers.sh
+      # fails when the two differ). The action's outcome carries no error
+      # message, so the retry runs on any push failure; a permanent one costs
+      # the pause and a second, cached push before the job fails.
       - name: Push (${{ matrix.arch }})
         id: push
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./${{ inputs.image }}
@@ -1302,11 +1312,39 @@ jobs:
           cache-from: type=gha,scope=${{ inputs.image }}-${{ matrix.arch }}-${{ steps.epoch.outputs.day }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image }}-${{ matrix.arch }}-${{ steps.epoch.outputs.day }}
 
+      - name: Wait before retrying the push (${{ matrix.arch }})
+        if: steps.push.outcome == 'failure'
+        env:
+          IMAGE: ${{ inputs.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          echo "::warning::pushing $IMAGE ($ARCH) failed; retrying once in 30s. The first error is in the log of the Push step."
+          sleep 30
+
+      - name: Retry the push (${{ matrix.arch }})
+        id: push-retry
+        if: steps.push.outcome == 'failure'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./${{ inputs.image }}
+          file: ./${{ inputs.image }}/${{ env.DOCKERFILE }}
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            BASE_IMAGE=${{ steps.upstream.outputs.ref || env.BUILD_BASE_IMAGE }}
+          tags: ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}:${{ inputs.version }}-${{ matrix.arch }}
+          push: true
+          attests: type=sbom,generator=${{ steps.pins.outputs.sbom_generator }}
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ inputs.image }}-${{ matrix.arch }}-${{ steps.epoch.outputs.day }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image }}-${{ matrix.arch }}-${{ steps.epoch.outputs.day }}
+
       # The pushed image, compared with the tested `<image>:test` still in the
       # daemon: rootfs.diff_ids (every layer, uncompressed, in order),
       # platform, and the config's Env, Entrypoint, Cmd, User, WorkingDir and
-      # Labels. The push reports the digest of the index buildx wrote (image
-      # plus attestation manifest); the script reads the one image manifest
+      # Labels. The push that succeeded -- the first, or else the retry, chosen
+      # by the first one's outcome so a failed push's output is never read --
+      # reports the digest of the index buildx wrote (image plus attestation
+      # manifest); the script reads the one image manifest
       # in it and ignores the attestation. Any difference, or a registry that
       # cannot be read after three tries, fails here, so "Export digest"
       # never runs and the merge job -- which needs every architecture's
@@ -1321,13 +1359,13 @@ jobs:
         env:
           IMAGE: ${{ inputs.image }}
           REPO: ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.push.outcome == 'success' && steps.push.outputs.digest || steps.push-retry.outputs.digest }}
         run: ./scripts/verify-published-layers.sh "$IMAGE:test" "$REPO@$DIGEST"
 
       - name: Export digest
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.push.outcome == 'success' && steps.push.outputs.digest || steps.push-retry.outputs.digest }}
         run: |
           mkdir -p /tmp/digests
           touch "/tmp/digests/${DIGEST#sha256:}"
