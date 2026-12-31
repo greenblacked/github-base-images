@@ -120,6 +120,12 @@
     "upstream": "ruby:4.0-slim-trixie"
   },
   {
+    "image": "ci-ruby41",
+    "version": "trixie-v1",
+    "mirror": "mirror-ruby:4.1-slim-trixie",
+    "upstream": "ruby:4.1-slim-trixie"
+  },
+  {
     "image": "ci-rust",
     "version": "trixie-v1",
     "mirror": "mirror-rust:1-trixie",

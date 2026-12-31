@@ -92,6 +92,8 @@ What this means for the rolling tag is in [Tags and rebuilds](pipeline.md#tags-a
 
 ### Ruby
 
+- **`ci-ruby41`** — Ruby 4.1, RubyGems, and Bundler, on Debian Trixie. No compiler toolchain:
+  projects with gems that build native extensions add `build-essential` in their own workflow.
 - **`ci-ruby40`** — Ruby 4.0, RubyGems, and Bundler, on Debian Trixie. Otherwise identical to
   `ci-ruby34`.
 - **`ci-ruby34`** — Ruby 3.4, RubyGems, and Bundler. No compiler toolchain: projects with gems
