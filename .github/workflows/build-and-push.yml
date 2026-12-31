@@ -221,7 +221,10 @@ jobs:
   # spends runner minutes on multi-arch image builds.
   lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The offline script tests take most of this: 6 to 10 minutes on a hosted
+    # runner, depending on the runner. A cancelled lint fails CI result, so
+    # leave room for a slow one.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
