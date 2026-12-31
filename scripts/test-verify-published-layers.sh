@@ -6,8 +6,9 @@
 # inspect` from raw-<hex>.json / image-<hex>.json in a fixture directory, and
 # sleep is a fake that only records how long it was asked to wait. Then the
 # workflow itself is checked for the wiring the script relies on: the step
-# sits between the push and the digest export, and the two builds get the
-# same inputs.
+# sits between the push and the digest export, the test build and the push get
+# the same inputs, the push retry is the push, and the digest comes from the
+# one that succeeded.
 #
 #   ./scripts/test-verify-published-layers.sh   # run by scripts/lint.sh, so CI runs it too
 set -euo pipefail
@@ -316,7 +317,8 @@ check "no imagetools call" bash -c "! grep -q imagetools '$calls'"
 echo "case 22: usage -> 2, no docker call"
 fresh; standard
 for args in "" "ci-test:test" "ci-test:test $REPO:bookworm-v1" "ci-test:test $REPO@sha256:abc" \
-            "ci-test:test $REPO@sha256:$(h A)" "ci-test:test @sha256:$INDEX" "ci-test:test $PUSHED extra"; do
+            "ci-test:test $REPO@sha256:$(h A)" "ci-test:test @sha256:$INDEX" "ci-test:test $PUSHED extra" \
+            "ci-test:test $REPO@"; do
   # shellcheck disable=SC2086 # split on purpose: each string is an argument list
   run -- $args
   check "rejects '${args}'" [ "$rc:$(ncalls)" = "2:0" ]
@@ -334,12 +336,46 @@ check "  verify comes after the push and before the digest export" \
   bash -c "[ '${push:-0}' -lt '${verify:-0}' ] && [ '${verify:-0}' -lt '${export_:-0}' ]"
 check "  verify runs the script on <image>:test and the pushed digest" \
   bash -c "sed -n '${verify:-1},${export_:-1}p' '$workflow' | grep -qF './scripts/verify-published-layers.sh \"\$IMAGE:test\" \"\$REPO@\$DIGEST\"'"
-check "  with the push step's digest" \
-  bash -c "sed -n '${verify:-1},${export_:-1}p' '$workflow' | grep -qF 'DIGEST: \${{ steps.push.outputs.digest }}'"
-# The two docker/build-push-action steps must get the same inputs, or the
-# push is a different build and the check above fails every publish.
+# The digest is the successful push's: chosen by the first push's outcome, not
+# by which output is non-empty, so a failed push's output is never read.
+digest="DIGEST: \${{ steps.push.outcome == 'success' && steps.push.outputs.digest || steps.push-retry.outputs.digest }}"
+check "  with the digest of the push that succeeded" \
+  grep -qF "$digest" <<<"$(sed -n "${verify:-1},$(( ${export_:-2} - 1 ))p" "$workflow")"
+check "  and the export takes the same one" \
+  grep -qF "$digest" <<<"$(sed -n "${export_:-1},$(( ${export_:-1} + 5 ))p" "$workflow")"
+# step NAME -- the lines of the first step whose name starts with NAME, without
+# comments and blank lines.
+step() {
+  awk -v n="      - name: $1" '
+    index($0, n) == 1 { on = 1; print; next }
+    on && /^      - / { exit }
+    on && NF && !/^ *#/ { print }' "$workflow"
+}
+# What the two pushes must share: every line but those that make them two.
+same() { step "$1" | grep -vE '^      - name:|^        (id|if|continue-on-error):' || true; }
+first=$(step "Push (")
+wait_=$(step "Wait before retrying the push")
+again=$(step "Retry the push (")
+failed="        if: steps.push.outcome == 'failure'"
+retry=$(step_line "Retry the push (")
+# shellcheck disable=SC2016 # the $1 and $2 belong to the inner bash -c
+{
+check "the first push is id push, and a failure does not yet fail the job" \
+  bash -c 'grep -qxF "        id: push" <<<"$1" && grep -qxF "        continue-on-error: true" <<<"$1"' _ "$first"
+check "  a failure is a warning, then a wait" \
+  bash -c 'grep -qxF "$2" <<<"$1" && grep -qF "::warning::" <<<"$1" && grep -qE "^ +sleep [0-9]+$" <<<"$1"' _ "$wait_" "$failed"
+check "  and then one retry, id push-retry, on that failure only" \
+  bash -c 'grep -qxF "        id: push-retry" <<<"$1" && grep -qxF "$2" <<<"$1"' _ "$again" "$failed"
+check "  whose failure fails the job" bash -c '! grep -q "continue-on-error" <<<"$1"' _ "$again"
+check "  after the first push and before the verification" \
+  bash -c "[ -n '$retry' ] && [ '${push:-0}' -lt '${retry:-0}' ] && [ '${retry:-0}' -lt '${verify:-0}' ]"
+check "  with the same action and inputs, line for line" \
+  bash -c '[ -n "$1" ] && [ "$1" = "$2" ]' _ "$(same "Push (")" "$(same "Retry the push (")"
+}
+# The test build and both pushes must get the same inputs, or a push is a
+# different build and the verification fails every publish.
 builds=$(grep -c 'uses: docker/build-push-action@' "$workflow" || true)
-check "exactly two build-push-action steps" [ "$builds" -eq 2 ]
+check "exactly three build-push-action steps" [ "$builds" -eq 3 ]
 for key in context file platforms build-args; do
   vals=$(awk -v k="$key" '
     /uses: docker\/build-push-action@/ { inb = 1; next }
@@ -347,15 +383,15 @@ for key in context file platforms build-args; do
     inb && $1 == k ":" { v = $0; sub(/^[^:]*:[[:space:]]*/, "", v)
                          if (v == "|") { getline; v = $0; sub(/^[[:space:]]+/, "", v) }
                          print v }' "$workflow" | sort -u)
-  check "  same $key in both builds ($(printf '%s' "$vals" | head -1))" \
+  check "  same $key in all three builds ($(printf '%s' "$vals" | head -1))" \
     [ "$(printf '%s\n' "$vals" | grep -c .)" -eq 1 ]
 done
 base=$(step_line "Base image baseline")
 build=$(step_line "Build \${{ inputs.image }}")
 check "  the build base is pinned once, before the test build" \
   bash -c "[ -n '$base' ] && [ -n '$build' ] && [ '${base:-0}' -lt '${build:-0}' ]"
-check "  and both builds take BASE_IMAGE from it" \
-  bash -c "[ \"\$(grep -cF 'BASE_IMAGE=\${{ steps.upstream.outputs.ref || env.BUILD_BASE_IMAGE }}' '$workflow')\" -eq 2 ]"
+check "  and all three builds take BASE_IMAGE from it" \
+  bash -c "[ \"\$(grep -cF 'BASE_IMAGE=\${{ steps.upstream.outputs.ref || env.BUILD_BASE_IMAGE }}' '$workflow')\" -eq 3 ]"
 
 echo
 echo "$pass passed, $failures failed"

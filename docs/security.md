@@ -438,7 +438,8 @@ docker buildx imagetools inspect ghcr.io/greenblacked/ci-ruby34:trixie-v1
 ```
 
 `attests: type=sbom,generator=<pinned image>` and `provenance: mode=max` are set on the push step
-only — the test build uses the docker exporter via `load:`, which cannot carry attestations.
+and its retry only — the test build uses the docker exporter via `load:`, which cannot carry
+attestations.
 `imagetools create` preserves them into the final multi-arch index. The SBOM generator
 (`docker/buildkit-syft-scanner`) and the BuildKit daemon that runs it are pinned by digest, like
 the tools in the images ([BuildKit and the SBOM generator](#buildkit-and-the-sbom-generator)).
@@ -448,13 +449,20 @@ the tools in the images ([BuildKit and the SBOM generator](#buildkit-and-the-sbo
 That makes the push a second build. It publishes the image the smoke tests and both gates judged,
 not a rebuild of it, and that is checked rather than assumed:
 
-- **Same inputs.** Both builds run on the job's one buildx builder with the same context,
+- **Same inputs.** The test build, the push and its retry run on the job's one buildx builder with the same context,
   Dockerfile, platform and build args — including the same `BASE_IMAGE`, which is the base's
-  per-arch digest, resolved once before either build (the *Base image baseline* step), not a tag
+  per-arch digest, resolved once before any of them (the *Base image baseline* step), not a tag
   each build resolves for itself. No build arg or label carries a date, and `SOURCE_DATE_EPOCH`
   is not set. So every step of the push is a cache hit on the builder's own cache, and the push
   re-exports the test build's layers. The attestations are a separate manifest beside the image
   (`unknown/unknown`) and leave the image's manifest and config alone.
+- **One retry.** GHCR can accept the blobs and then refuse the manifest that names them
+  (`unknown: blob unknown to registry`). A failed push, whatever the error, raises a warning and is
+  run once more after 30 seconds, on the same builder with the same inputs
+  ([scripts/test-verify-published-layers.sh](../scripts/test-verify-published-layers.sh) fails when
+  the two steps differ). A second failure fails the job. The SBOM and provenance are generated
+  again, so the retry's index digest is its own; the check below and *Export digest* take the digest
+  of the push that succeeded.
 - **Checked.** [scripts/verify-published-layers.sh](../scripts/verify-published-layers.sh) runs
   between the push and *Export digest*. It reads the pushed index, takes its one image manifest
   (ignoring the attestation manifest), and compares that image's config with the tested

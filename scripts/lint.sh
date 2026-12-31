@@ -490,7 +490,9 @@ fi
 # --- equal the tested image's, attestations are not mistaken for the image,
 # --- and a registry that cannot be read is a failure, never a pass. The same
 # --- suite checks build-image.yml's wiring: the check sits between the push
-# --- and "Export digest", and both builds get the same inputs.
+# --- and "Export digest", the test build and the push get the same inputs,
+# --- the one push retry is a copy of the push, and the digest verified and
+# --- exported is that of the push that succeeded.
 note "verify-published-layers offline tests"
 if ./scripts/test-verify-published-layers.sh > "$CACHE/test-verify-published-layers.log" 2>&1; then
   tail -1 "$CACHE/test-verify-published-layers.log"
