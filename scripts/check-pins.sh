@@ -105,15 +105,15 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 # runtime's images lost, must not quietly drop a tool from the drift report --
 # except for a row written `*?/Dockerfile.ci`: a workaround pin that is meant
 # to go away with the image that needs it (the json gem replacement in
-# ci-ruby40), or once upstream ships the fix (the debug bundled gem the Ruby
-# images replace, the brace-expansion, undici and tar copies the Node images
-# swap into npm's own tree). That one is skipped once no image carries it.
+# ci-ruby40), or once upstream ships the fix (the debug bundled gem ci-ruby34
+# and ci-ruby40 replace, the brace-expansion, undici and tar copies the Node
+# images swap into npm's own tree). That one is skipped once no image carries it.
 #
 # An npm argument written `<package>@<major>` resolves to the newest release on
 # that major rather than to the `latest` dist-tag: the copies swapped into
 # npm's tree have to stay on the major npm itself depends on. A rubygems
 # argument written `<gem>@<major>.<minor>` likewise stays on that line: debug
-# 1.13 needs an irb newer than the Ruby images ship.
+# 1.13 needs an irb newer than the images that replace it ship.
 #
 # gitleaks is the exception, listed twice: the copy security.yml runs over the
 # git history (pinned in .github/tool-pins.env) is a separate pin that nothing

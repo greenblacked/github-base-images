@@ -663,7 +663,7 @@ check "the coreutils sort -V here orders unit versions as dpkg does" \
   [ "$(printf '%s\n' 29.10.0-1 29.9.0-10 29.9.0-2 29.9.1-1 29.9.0-1 | sort -V | paste -sd' ' -)" = "29.9.0-1 29.9.0-2 29.9.0-10 29.9.1-1 29.10.0-1" ]
 
 echo "case 5c3: check-pins -- the debug gem stays on its minor line"
-# Offline: 1.13 needs a newer irb than the Ruby images ship, so it is not drift.
+# Offline: 1.13 needs a newer irb than the images pinning it ship, so it is not drift.
 mkdir -p "$work/gem-bin"
 cat > "$work/gem-bin/curl" <<'EOF2'
 #!/usr/bin/env bash

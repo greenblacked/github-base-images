@@ -74,11 +74,12 @@ check "no gems baked in"           '[ -z "$(ls -A "${GEM_HOME:-/usr/local/bundle
 
 check "no compiler baked in"       '! command -v gcc && ! command -v cc'
 
-# The base image's bundled debug is replaced in the Dockerfile (CVE-2026-162279
-# and CVE-2026-162280, fixed in 1.11.2). No older copy may be left anywhere --
-# gemspec, files, extension or cached .gem, all named debug-<version> -- and the
-# copy that is there must run, extension and dependencies included, on its own
-# and under Bundler.
+# The base image already bundles a debug with the fix for CVE-2026-162279 and
+# CVE-2026-162280 (1.11.2 and later), so the Dockerfile does not replace it as
+# ci-ruby34 and ci-ruby40 do. These checks fail if that stops being true: no
+# older copy anywhere -- gemspec, files, extension or cached .gem, all named
+# debug-<version> -- and the copy that is there runs, extension and
+# dependencies included, on its own and under Bundler.
 check "no debug older than 1.11.2" 'find / -xdev -name "debug-[0-9]*" | ruby -e "found = STDIN.readlines(chomp: true); old = found.select { |p| Gem::Version.new(File.basename(p)[/\Adebug-([0-9.]*[0-9])/, 1]) < Gem::Version.new(%q(1.11.2)) }; puts old; exit(!found.empty? && old.empty?)"'
 check "rdbg runs debug >= 1.11.2"  'f=$(mktemp) && echo "require %q(debug/version); exit(Gem::Version.new(DEBUGGER__::VERSION) >= Gem::Version.new(%q(1.11.2)) ? 0 : 1)" > "$f" && rdbg -n "$f"'
 check "and so under Bundler"       'd=$(mktemp -d) && printf "source \"https://rubygems.org\"\ngem \"debug\"\n" > "$d/Gemfile" && echo "require %q(debug/version); exit(Gem::Version.new(DEBUGGER__::VERSION) >= Gem::Version.new(%q(1.11.2)) ? 0 : 1)" > "$d/t.rb" && BUNDLE_GEMFILE="$d/Gemfile" bundle exec rdbg -n "$d/t.rb"'
