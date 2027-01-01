@@ -45,8 +45,8 @@ of them is `review`. npm, Playwright, json and debug are version pins installed 
 managers, not checksum pins: npm verifies the registry's sha512 integrity on install, while
 `gem install` does not check the sha256 rubygems.org publishes, so for the two gems the bump
 confirms that digest exists and the trust is otherwise the registry's, exactly as it was for the
-hand-set pin. debug is followed on its 1.11 line only: 1.13 needs a newer irb than the Ruby images
-ship.
+hand-set pin. debug is followed on its 1.11 line only: 1.13 needs a newer irb than the images
+that replace it (`ci-ruby34` and `ci-ruby40`) ship.
 
 **Checksums come only from the vendor.** `bump-pins.sh` reads each checksum from the vendor's own
 checksums file or registry record for that exact version, and never hashes a download to produce
