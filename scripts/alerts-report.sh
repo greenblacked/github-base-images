@@ -644,7 +644,8 @@ section
     echo "None."
   else
     echo "These categories are named for images that are no longer in \`images.json\` (renamed or"
-    echo "retired). Nothing will upload to them again, so their alerts stay open forever. Delete each"
+    echo "retired). Nothing will upload to them again, so their alerts stay open forever. Confirm the"
+    echo "retirement or rename in repository history and review consumers of frozen tags before removing a"
     echo "category under **Security → Code scanning → Tool status**. They do not affect this report's"
     echo "exit code."
     echo
@@ -654,6 +655,16 @@ section
       map(select(.kind == "stale"))
       | group_by(.category)[]
       | "| \(.[0].category | cell) | \(map(.tool) | unique | join(", ") | cell) | \(length) |"
+    ' "$tmp/norm.json"
+    echo
+    echo "#### Individual stale alerts (historical findings, not fixed by retirement)"
+    echo
+    echo "| category | tool | advisory | severity | package | installed | fixed | path | alert |"
+    echo "|---|---|---|---|---|---|---|---|---|"
+    jq -r "$JQ_LIB"'
+      map(select(.kind == "stale"))
+      | sort_by(.category, .number)[]
+      | "| \(.category | cell) | \(.tool | cell) | \(.rule | cell) | \(.sev | cell) | \(.pkg | cell) | \(.installed | cell) | \(.fixed | cell) | \(.path | cell) | \(link) |"
     ' "$tmp/norm.json"
   fi
 } > "$f"

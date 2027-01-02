@@ -698,6 +698,14 @@ jobs:
             | "\n**Trivy findings, fixable/unfixed:** " + join(", ")' \
             "trivy-$IMAGE-$ARCH.json" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Report exception cleanup candidates
+        env:
+          IMAGE: ${{ inputs.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          ./scripts/exception-review.sh "$IMAGE" "$ARCH" .github/vuln-exceptions.json \
+            "trivy-$IMAGE-$ARCH.json" >> "$GITHUB_STEP_SUMMARY"
+
       # Upload before the gates, so the reports survive even when a gate fails
       # -- that is exactly the build you most want the reports for.
       - name: Upload security reports

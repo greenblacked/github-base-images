@@ -766,6 +766,19 @@ same way; Dependabot's own pull request for it merges itself once green. Not-act
 stale categories and alerts covered by an active exception (listed and counted separately) are not
 counted at all; an expired entry excuses nothing.
 
+Each image build also reports exception IDs absent from its unfiltered Trivy
+candidate JSON for that architecture. Review the two architecture summaries
+together and confirm the upstream fix before removing an entry. The check is
+conservative: an ID still present anywhere in the image is not a cleanup
+candidate, even if one path has been fixed. It never edits exceptions or
+changes vulnerability gate decisions.
+
+Stale categories include an individual alert inventory with advisory, package,
+installed and fixed versions, path and alert link. Confirm the category is genuinely
+retired or renamed against `.github/lifecycle.json` and repository history, and
+check consumers of frozen tags before removing a scan configuration. Retirement
+does not fix the historical vulnerability; do not dismiss alerts as false positives.
+
 It does fail, rather than reporting zero, whenever it could not look: an API call that failed,
 Dependabot alerts switched off for the repository (turn them on under *Settings → Code security*),
 input that does not parse (the exceptions file included), or an alert whose fixability it cannot

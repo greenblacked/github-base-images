@@ -128,6 +128,9 @@ check "report has the not-actionable section" grep -q '^### Not-actionable image
 check "report names the inventory artifacts" grep -q 'security-report-<image>-<arch>' "$work/report.md"
 check "report lists the expired exception" grep -q 'CVE-2025-3001 | brace-expansion | ci-node22 | '"$past" "$work/report.md"
 
+check "stale alert has individual advisory, path and link" grep -Fq '| ci-old-amd64 | Trivy | CVE-2025-5000 | high | openssl | 1 | 2 | y | [#8](https://example/8) |' "$work/report.md"
+check "retirement does not imply remediation" grep -Fq 'historical findings, not fixed by retirement' "$work/report.md"
+
 echo "only actionable alerts, all excepted: clean"
 { echo '['; trivy 4 ci-node22-amd64 CVE-2025-3000 high undici 6.0.0 6.21.0 usr/local/lib/node_modules/npm/node_modules/undici/package.json; echo ']'; } > "$work/cs2.json"
 echo '[]' > "$work/dep2.json"
@@ -166,5 +169,22 @@ run "$work/cs5.json" "$work/dep2.json" "$work/exc0.json"
 check "a Trivy alert with no Fixed Version: line is exit 1" [ "$rc" -eq 1 ]
 
 echo
+echo "exception cleanup candidates from unfiltered candidate scan"
+cat > "$work/raw.json" <<'EOF'
+{"SchemaVersion":2,"ArtifactName":"ci-node22:test","ArtifactType":"container_image","Metadata":{"ImageConfig":{"architecture":"amd64"}},"Results":[{"Target":"npm","Vulnerabilities":[{"VulnerabilityID":"CVE-2025-3000"}]}]}
+EOF
+rc=0
+"$here/exception-review.sh" ci-node22 amd64 "$work/exc.json" "$work/raw.json" > "$work/candidates" || rc=$?
+check "valid report" [ "$rc" -eq 0 ]
+check "absent ID reported" grep -Fxq -- '- CVE-2025-3001' "$work/candidates"
+check "present ID not a candidate" bash -c "! grep -qF CVE-2025-3000 '$work/candidates'"
+rc=0
+"$here/exception-review.sh" ci-node22 arm64 "$work/exc.json" "$work/raw.json" > /dev/null || rc=$?
+check "mismatched architecture fails" [ "$rc" -ne 0 ]
+jq 'del(.Results)' "$work/raw.json" > "$work/broken.json"
+rc=0
+"$here/exception-review.sh" ci-node22 amd64 "$work/exc.json" "$work/broken.json" > /dev/null || rc=$?
+check "missing scan results fail" [ "$rc" -ne 0 ]
+
 echo "$pass passed, $failures failed"
 [ "$failures" -eq 0 ]
