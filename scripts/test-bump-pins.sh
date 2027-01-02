@@ -683,6 +683,28 @@ else
   ok "no image replaces the debug gem any more; skipped"
 fi
 
+echo "case 5c4: Azure cryptography drift keeps the vendor release visible"
+mkdir -p "$work/crypto-bin"
+cat > "$work/crypto-bin/curl" <<'EOF2'
+#!/usr/bin/env bash
+for url in "$@"; do :; done
+[ "$url" = https://pypi.org/pypi/cryptography/json ] || exit 22
+printf '{"releases":{"%s":[{"yanked":false}]}}' "$FAKE_CRYPTO"
+EOF2
+chmod +x "$work/crypto-bin/curl"
+t=$(new_tree fivec4)
+cp -p "$here/check-pins.sh" "$t/scripts/check-pins.sh"
+for candidate in 50.0.3 51.0.1 52.0.0; do
+  rc=0
+  PATH="$work/crypto-bin:$PATH" FAKE_CRYPTO="$candidate" "$t/scripts/check-pins.sh" --only az-cryptography --format json > "$work/crypto.json" 2>/dev/null || rc=$?
+  check "cryptography $candidate remains drift" [ "$rc:$(jq -r '.tools[0].latest' "$work/crypto.json")" = "3:$candidate" ]
+  if [ "${candidate%%.*}" -ge 51 ]; then
+    check "incompatible major has advisory note" jq -e '.tools[0].compatibility | contains("MSAL 1.39.0")' "$work/crypto.json"
+  else
+    check "compatible major has no note" jq -e '.tools[0] | has("compatibility") | not' "$work/crypto.json"
+  fi
+done
+
 echo "case 5d: npm's swapped-in undici moves in every Node image"
 if [ -n "$UNDICI_FILES" ]; then
   t=$(new_tree fived)

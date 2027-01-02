@@ -302,6 +302,13 @@ normal PR path, with a fresh checksum. Failing builds over it would just teach p
 permanently red repository. Since [automatic updates](#automatic-updates), the bump is made for
 you, and the issue is mainly a record of what is still open.
 
+Compatibility notes distinguish previously rejected dependency combinations from normal drift.
+PR #206 confirmed that MSAL 1.39.0 requires cryptography <51. The note is advisory:
+the newest vendor version remains visible and counted as drift, and newer versions
+follow the normal bot policy. Before retrying a closed version, verify the current
+Azure CLI bundle on both architectures; retain its `pip check`. The bot never
+reopens a maintainer-closed version automatically.
+
 The issue is only as fresh as its last daily run, so re-dispatch the workflow before working
 from the table by hand — more than once a bump has been prepared against a version already
 superseded. The lint engines are in it too: `HADOLINT_VERSION` and `ACTIONLINT_VERSION` in
@@ -323,8 +330,8 @@ How to bump a pin, including its checksums, is in
 
 Each image stays current without anyone watching it ([ADR 0007](adr/0007-automatic-updates.md),
 [ADR 0008](adr/0008-self-updating.md)). Every update arrives as a pull request that runs the full
-pipeline and the four [required checks](security.md#required-checks). It merges itself once all
-four are green, and is published the same hour. Nothing merges red.
+pipeline and the five [required checks](security.md#required-checks). It merges itself once all
+five are green, and is published the same hour. Nothing merges red.
 
 **Where the updates come from.** Base images come from the daily rebuild, not from Dependabot.
 Each `ARG BASE_IMAGE` is a floating tag (`python:3.13-slim-trixie`, `golang:1-trixie`), and

@@ -97,9 +97,9 @@ jobs:
           {
             echo "### Pinned tool versions"
             echo
-            echo "| tool | pinned | latest | state |"
-            echo "|---|---|---|---|"
-            jq -r '.tools[] | "| \(.tool) | `\(.pinned)` | \(if .latest then "`" + .latest + "`" else "—" end) | \(.state) |"' report.json
+            echo "| tool | pinned | latest | state | compatibility |"
+            echo "|---|---|---|---|---|"
+            jq -r '.tools[] | "| \(.tool) | `\(.pinned)` | \(if .latest then "`" + .latest + "`" else "—" end) | \(.state) | \(.compatibility // "—") |"' report.json
           } > table.md
           cat table.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -138,7 +138,7 @@ jobs:
             echo "Dependabot does not track these -- it only updates each Dockerfile's \`ARG BASE_IMAGE\` --"
             echo "so they move when a human moves them."
             echo
-            echo "The daily pin-bump workflow opens a PR for each of these, and each merges itself once every"
+            echo "The daily pin-bump workflow proposes eligible updates, and each merges itself once every"
             echo "required check is green (docs/adr/0008-self-updating.md); look for open \`pin-bump/*\` PRs first."
             echo
             echo "**To bump one by hand:** update the \`ARG\` *and its checksums* where the vendor publishes them"

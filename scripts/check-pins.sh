@@ -409,9 +409,15 @@ while IFS='|' read -r name file key resolver arg; do
     drift=$((drift + 1))
   fi
 
+  # Advisory only: never hide drift or cap the vendor resolver. The bundle
+  # can change independently of the pin; re-evaluate before retrying.
+  compatibility=""
+  if [ "$name" = az-cryptography ] && [ "$state" = behind ] && [ "${latest%%.*}" -ge 51 ]; then
+    compatibility="Last tested MSAL 1.39.0 requires cryptography<51 (PR #206); recheck bundled MSAL before retrying"
+  fi
   jq -nc --arg tool "$name" --arg pinned "$pinned" --arg latest "$latest" \
-         --arg file "$file" --arg key "$key" --arg state "$state" \
-    '{tool:$tool, pinned:$pinned, latest:$latest, file:$file, key:$key, state:$state}' \
+         --arg file "$file" --arg key "$key" --arg state "$state" --arg compatibility "$compatibility" \
+    '{tool:$tool, pinned:$pinned, latest:$latest, file:$file, key:$key, state:$state} + (if $compatibility == "" then {} else {compatibility:$compatibility} end)' \
     >> "$tmp/rows.jsonl"
 done <<< "$PINS"
 
@@ -428,7 +434,7 @@ else
   printf '%-18s %-12s %-12s %s\n' TOOL PINNED LATEST STATE
   # `// "-"` because an unresolved row has a null latest, and an empty field
   # between tabs collapses under IFS whitespace splitting, shifting the columns.
-  jq -r '[.tool, .pinned, (.latest // "-"), .state] | @tsv' "$tmp/rows.jsonl" \
+  jq -r '[.tool, .pinned, (.latest // "-"), (.state + (if .compatibility then " (" + .compatibility + ")" else "" end))] | @tsv' "$tmp/rows.jsonl" \
     | while IFS=$'\t' read -r t p l s; do printf '%-18s %-12s %-12s %s\n' "$t" "$p" "$l" "$s"; done
   echo
   printf 'checked=%d behind=%d unresolved=%d\n' "$checked" "$drift" "$failed"
